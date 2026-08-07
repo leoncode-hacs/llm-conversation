@@ -1,0 +1,104 @@
+{
+  "title": "LeonCode LLM Conversation",
+  "config": {
+    "step": {
+      "user": {
+        "title": "OpenAI-compatible endpoint",
+        "description": "Configure an endpoint. Saving this step does not make a model request.",
+        "data": {
+          "name": "Endpoint name",
+          "api_key": "API key",
+          "base_url": "Base URL"
+        },
+        "data_description": {
+          "base_url": "Enter the complete provider URL. The integration does not append /v1."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update API key",
+        "description": "Enter a new API key for this endpoint.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "invalid_base_url": "Enter an HTTP or HTTPS URL with a valid host."
+    },
+    "abort": {
+      "already_configured": "This Base URL is already configured.",
+      "reauth_successful": "The API key was updated successfully."
+    }
+  },
+  "config_subentries": {
+    "conversation": {
+      "entry_type": "Conversation profile",
+      "initiate_flow": {
+        "user": "Add conversation profile",
+        "reconfigure": "Reconfigure conversation profile"
+      },
+      "step": {
+        "init": {
+          "title": "Conversation profile",
+          "description": "Configure the model, API mode, and Home Assistant tools for this profile.",
+          "data": {
+            "name": "Profile name",
+            "model": "Model",
+            "api_mode": "API mode",
+            "prompt": "Instructions",
+            "max_tokens": "Maximum output tokens",
+            "temperature": "Temperature",
+            "top_p": "Top P",
+            "max_tool_iterations": "Maximum tool iterations",
+            "enable_assist_tools": "Enable native Assist tools",
+            "enable_service_tools": "Enable allowlisted service tools",
+            "allowed_services": "Allowed services",
+            "require_service_confirmation": "Require confirmation by default",
+            "test_connection": "Test connection before saving"
+          },
+          "data_description": {
+            "allowed_services": "Each rule permits exactly one domain/service pair. Targetless use and confirmation can be controlled per rule.",
+            "test_connection": "Performs one minimal, tool-free model request. This can incur provider charges."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Could not connect to the configured endpoint.",
+        "invalid_auth": "Authentication failed.",
+        "rate_limited": "The provider rate limit was reached.",
+        "model_or_endpoint_not_found": "The selected model or endpoint was not found.",
+        "invalid_provider_response": "The provider rejected the request or returned an invalid response.",
+        "unknown_provider_error": "The provider returned an unknown error.",
+        "invalid_service": "At least one service rule is invalid, duplicated, or not currently registered in Home Assistant."
+      },
+      "abort": {
+        "entry_not_loaded": "The endpoint must be loaded before profiles can be changed.",
+        "reconfigure_successful": "The profile was updated successfully."
+      }
+    }
+  },
+  "selector": {
+    "api_mode": {
+      "options": {
+        "responses": "Responses API",
+        "chat_completions": "Chat Completions"
+      }
+    },
+    "allowed_services": {
+      "fields": {
+        "domain": {
+          "name": "Domain"
+        },
+        "service": {
+          "name": "Service"
+        },
+        "allow_targetless": {
+          "name": "Allow calls without a target"
+        },
+        "require_confirmation": {
+          "name": "Require confirmation"
+        }
+      }
+    }
+  }
+}

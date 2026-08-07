@@ -1,0 +1,327 @@
+"""OpenAI-compatible Responses and Chat Completions adapters."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from typing import Any
+
+import openai
+from homeassistant.components import conversation
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import llm
+
+from .const import (
+    API_MODE_CHAT_COMPLETIONS,
+    API_MODE_RESPONSES,
+    CONF_API_MODE,
+    CONF_MAX_TOKENS,
+    CONF_MAX_TOOL_ITERATIONS,
+    CONF_MODEL,
+    CONF_TEMPERATURE,
+    CONF_TOP_P,
+    DEFAULT_API_MODE,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_MAX_TOOL_ITERATIONS,
+    DEFAULT_MODEL,
+    DEFAULT_TEMPERATURE,
+    DEFAULT_TOP_P,
+)
+from .tool_calling import (
+    chat_messages,
+    chat_tools,
+    parse_arguments,
+    response_tools,
+    responses_messages,
+)
+
+
+class ProviderError(HomeAssistantError):
+    """Provider request failed without exposing credentials."""
+
+
+class ProviderAuthenticationError(ProviderError):
+    """Provider rejected the configured credentials."""
+
+
+async def async_test_connection(
+    client: openai.AsyncOpenAI, options: dict[str, Any]
+) -> None:
+    """Run an optional minimal, tool-free model request."""
+    model = options.get(CONF_MODEL, DEFAULT_MODEL)
+    if options.get(CONF_API_MODE, DEFAULT_API_MODE) == API_MODE_RESPONSES:
+        response = await client.responses.create(
+            model=model,
+            input="Reply with OK.",
+            max_output_tokens=4,
+        )
+        if not getattr(response, "output", None):
+            raise ProviderError("Provider returned no response output")
+        return
+
+    response = await client.chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": "Reply with OK."}],
+        max_tokens=4,
+    )
+    if not response.choices:
+        raise ProviderError("Provider returned no completion choices")
+
+
+async def async_handle_chat_log(
+    *,
+    client: openai.AsyncOpenAI,
+    chat_log: conversation.ChatLog,
+    agent_id: str,
+    options: dict[str, Any],
+) -> None:
+    """Run the selected API adapter until text or the tool limit is reached."""
+    mode = options.get(CONF_API_MODE, DEFAULT_API_MODE)
+    if mode == API_MODE_RESPONSES:
+        await _async_responses(client, chat_log, agent_id, options)
+    elif mode == API_MODE_CHAT_COMPLETIONS:
+        await _async_chat_completions(client, chat_log, agent_id, options)
+    else:
+        raise ProviderError(f"Unsupported API mode: {mode}")
+
+
+async def _async_responses(
+    client: openai.AsyncOpenAI,
+    chat_log: conversation.ChatLog,
+    agent_id: str,
+    options: dict[str, Any],
+) -> None:
+    for _ in range(options.get(CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS)):
+        kwargs: dict[str, Any] = {
+            "model": options.get(CONF_MODEL, DEFAULT_MODEL),
+            "input": responses_messages(chat_log.content),
+            "max_output_tokens": options.get(CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS),
+            "temperature": options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE),
+            "top_p": options.get(CONF_TOP_P, DEFAULT_TOP_P),
+            "stream": True,
+        }
+        if tools := response_tools(chat_log.llm_api):
+            kwargs["tools"] = tools
+        try:
+            stream = await client.responses.create(**kwargs)
+            async for _content in chat_log.async_add_delta_content_stream(
+                agent_id, _responses_stream(chat_log, stream)
+            ):
+                pass
+        except openai.OpenAIError as err:
+            raise _provider_error(err) from err
+        if not chat_log.unresponded_tool_results:
+            return
+    raise ProviderError("Maximum number of tool iterations reached")
+
+
+async def _responses_stream(
+    chat_log: conversation.ChatLog, stream: Any
+) -> AsyncGenerator[conversation.AssistantContentDeltaDict]:
+    calls: dict[str, dict[str, str]] = {}
+    emitted_role = False
+    emitted_content = False
+    try:
+        async for event in stream:
+            event_type = getattr(event, "type", "")
+            if event_type == "response.output_text.delta":
+                if not emitted_role:
+                    emitted_role = True
+                    yield {"role": "assistant"}
+                if delta := getattr(event, "delta", None):
+                    emitted_content = True
+                    yield {"content": delta}
+            elif event_type == "response.output_item.added":
+                item = getattr(event, "item", None)
+                if getattr(item, "type", None) == "function_call":
+                    item_id = getattr(item, "id", "")
+                    call_id = getattr(item, "call_id", None) or item_id
+                    calls[item_id] = {
+                        "id": call_id,
+                        "name": getattr(item, "name", ""),
+                        "arguments": getattr(item, "arguments", "") or "",
+                    }
+                    emitted_content = True
+                    if not emitted_role:
+                        emitted_role = True
+                        yield {"role": "assistant"}
+            elif event_type == "response.function_call_arguments.delta":
+                item_id = getattr(event, "item_id", None) or getattr(
+                    event, "call_id", ""
+                )
+                if item_id in calls:
+                    calls[item_id]["arguments"] += getattr(event, "delta", "") or ""
+            elif event_type == "response.function_call_arguments.done":
+                item_id = getattr(event, "item_id", None) or getattr(
+                    event, "call_id", ""
+                )
+                call = _pop_response_call(calls, item_id)
+                if call is not None:
+                    arguments = getattr(event, "arguments", None) or call["arguments"]
+                    yield {"tool_calls": [_response_tool_input(call, arguments)]}
+            elif event_type == "response.output_item.done":
+                item = getattr(event, "item", None)
+                item_id = getattr(item, "id", "")
+                call_id = getattr(item, "call_id", "")
+                call = _pop_response_call(calls, item_id or call_id)
+                if call is not None:
+                    arguments = getattr(item, "arguments", None) or call["arguments"]
+                    yield {"tool_calls": [_response_tool_input(call, arguments)]}
+            elif event_type == "response.completed":
+                usage = getattr(getattr(event, "response", None), "usage", None)
+                if usage:
+                    chat_log.async_trace(
+                        {
+                            "stats": {
+                                "input_tokens": getattr(usage, "input_tokens", 0),
+                                "output_tokens": getattr(usage, "output_tokens", 0),
+                            }
+                        }
+                    )
+            elif event_type in {
+                "response.failed",
+                "response.error",
+                "response.incomplete",
+            }:
+                raise ProviderError(
+                    "Provider returned an incomplete or failed response"
+                )
+    except (ValueError, TypeError) as err:
+        raise ProviderError("Provider returned invalid tool arguments") from err
+    if calls:
+        raise ProviderError("Provider returned incomplete tool calls")
+    if not emitted_content:
+        raise ProviderError("Provider returned no response content")
+
+
+def _pop_response_call(
+    calls: dict[str, dict[str, str]], event_id: str
+) -> dict[str, str] | None:
+    """Pop a Responses tool call by item ID or provider call ID."""
+    if event_id in calls:
+        return calls.pop(event_id)
+    for item_id, call in calls.items():
+        if call["id"] == event_id:
+            return calls.pop(item_id)
+    return None
+
+
+def _response_tool_input(
+    call: dict[str, str], arguments: str
+) -> llm.ToolInput:
+    """Validate and convert one complete Responses tool call."""
+    if not call["id"] or not call["name"]:
+        raise ProviderError("Provider returned an incomplete tool call")
+    return llm.ToolInput(
+        id=call["id"],
+        tool_name=call["name"],
+        tool_args=parse_arguments(arguments),
+    )
+
+
+async def _async_chat_completions(
+    client: openai.AsyncOpenAI,
+    chat_log: conversation.ChatLog,
+    agent_id: str,
+    options: dict[str, Any],
+) -> None:
+    for _ in range(options.get(CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS)):
+        kwargs: dict[str, Any] = {
+            "model": options.get(CONF_MODEL, DEFAULT_MODEL),
+            "messages": chat_messages(chat_log.content),
+            "max_tokens": options.get(CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS),
+            "temperature": options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE),
+            "top_p": options.get(CONF_TOP_P, DEFAULT_TOP_P),
+            "stream": True,
+        }
+        if tools := chat_tools(chat_log.llm_api):
+            kwargs.update({"tools": tools, "tool_choice": "auto"})
+        try:
+            stream = await client.chat.completions.create(**kwargs)
+            async for _content in chat_log.async_add_delta_content_stream(
+                agent_id, _chat_stream(chat_log, stream)
+            ):
+                pass
+        except openai.OpenAIError as err:
+            raise _provider_error(err) from err
+        if not chat_log.unresponded_tool_results:
+            return
+    raise ProviderError("Maximum number of tool iterations reached")
+
+
+async def _chat_stream(
+    chat_log: conversation.ChatLog, stream: Any
+) -> AsyncGenerator[conversation.AssistantContentDeltaDict]:
+    calls: dict[int, dict[str, str]] = {}
+    emitted_content = False
+    yield {"role": "assistant"}
+    try:
+        async for chunk in stream:
+            usage = getattr(chunk, "usage", None)
+            if usage:
+                chat_log.async_trace(
+                    {
+                        "stats": {
+                            "input_tokens": getattr(usage, "prompt_tokens", 0),
+                            "output_tokens": getattr(usage, "completion_tokens", 0),
+                        }
+                    }
+                )
+            if not getattr(chunk, "choices", None):
+                continue
+            choice = chunk.choices[0]
+            delta = choice.delta
+            if getattr(delta, "content", None):
+                emitted_content = True
+                yield {"content": str(delta.content)}
+            for part in getattr(delta, "tool_calls", None) or []:
+                emitted_content = True
+                call = calls.setdefault(
+                    part.index, {"id": "", "name": "", "arguments": ""}
+                )
+                if part.id:
+                    call["id"] = part.id
+                if part.function:
+                    call["name"] += part.function.name or ""
+                    call["arguments"] += part.function.arguments or ""
+            if choice.finish_reason in {"tool_calls", "stop"} and calls:
+                yield {
+                    "tool_calls": [
+                        llm.ToolInput(
+                            id=call["id"],
+                            tool_name=call["name"],
+                            tool_args=parse_arguments(call["arguments"]),
+                        )
+                        for _, call in sorted(calls.items())
+                    ]
+                }
+                calls.clear()
+            if choice.finish_reason == "length":
+                raise ProviderError("Maximum output tokens reached")
+    except (ValueError, TypeError) as err:
+        raise ProviderError("Provider returned invalid tool arguments") from err
+
+    if calls:
+        yield {
+            "tool_calls": [
+                llm.ToolInput(
+                    id=call["id"],
+                    tool_name=call["name"],
+                    tool_args=parse_arguments(call["arguments"]),
+                )
+                for _, call in sorted(calls.items())
+            ]
+        }
+    elif not emitted_content:
+        raise ProviderError("Provider returned no completion choices or content")
+
+
+def _provider_error(err: openai.OpenAIError) -> ProviderError:
+    if isinstance(err, openai.AuthenticationError):
+        return ProviderAuthenticationError("Authentication failed")
+    if isinstance(err, openai.APIConnectionError):
+        return ProviderError("Could not connect to the configured endpoint")
+    if isinstance(err, openai.RateLimitError):
+        return ProviderError("Provider rate limit reached")
+    if isinstance(err, openai.NotFoundError):
+        return ProviderError("Model or endpoint not found")
+    return ProviderError("The configured provider returned an error")

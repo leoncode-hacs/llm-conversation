@@ -1,0 +1,313 @@
+"""Config flow for LeonCode LLM Conversation."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, override
+from urllib.parse import urlsplit, urlunsplit
+
+import openai
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
+)
+from homeassistant.const import CONF_API_KEY, CONF_NAME, CONF_PROMPT
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    ObjectSelector,
+    ObjectSelectorConfig,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TemplateSelector,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+
+from .api import ProviderError, async_test_connection
+from .const import (
+    API_MODES,
+    CONF_ALLOW_TARGETLESS,
+    CONF_ALLOWED_SERVICES,
+    CONF_API_MODE,
+    CONF_BASE_URL,
+    CONF_ENABLE_ASSIST_TOOLS,
+    CONF_ENABLE_SERVICE_TOOLS,
+    CONF_MAX_TOKENS,
+    CONF_MAX_TOOL_ITERATIONS,
+    CONF_MODEL,
+    CONF_REQUIRE_CONFIRMATION,
+    CONF_REQUIRE_SERVICE_CONFIRMATION,
+    CONF_SERVICE_DOMAIN,
+    CONF_SERVICE_NAME,
+    CONF_TEMPERATURE,
+    CONF_TEST_CONNECTION,
+    CONF_TOP_P,
+    DEFAULT_BASE_URL,
+    DEFAULT_ENDPOINT_NAME,
+    DEFAULT_PROFILE_NAME,
+    DEFAULT_PROFILE_OPTIONS,
+    DOMAIN,
+    SUBENTRY_TYPE_CONVERSATION,
+)
+from .service_tools import validate_service_rules
+
+
+def normalize_base_url(value: str) -> str:
+    """Validate and normalize a provider Base URL without adding a path."""
+    value = value.strip()
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise vol.Invalid("Base URL must use HTTP or HTTPS and contain a host")
+    if parsed.username or parsed.password or parsed.fragment or parsed.query:
+        raise vol.Invalid("Base URL must not contain credentials, query, or fragment")
+    path = parsed.path.rstrip("/")
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc, path, "", ""))
+
+
+def _endpoint_schema(suggested: Mapping[str, Any] | None = None) -> vol.Schema:
+    values = suggested or {}
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_NAME, default=values.get(CONF_NAME, DEFAULT_ENDPOINT_NAME)
+            ): TextSelector(),
+            vol.Required(CONF_API_KEY): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD)
+            ),
+            vol.Required(
+                CONF_BASE_URL, default=values.get(CONF_BASE_URL, DEFAULT_BASE_URL)
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+        }
+    )
+
+
+class LeonCodeConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Configure an OpenAI-compatible endpoint."""
+
+    VERSION = 1
+    MINOR_VERSION = 0
+
+    @override
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                user_input[CONF_BASE_URL] = normalize_base_url(
+                    user_input[CONF_BASE_URL]
+                )
+            except vol.Invalid:
+                errors[CONF_BASE_URL] = "invalid_base_url"
+            else:
+                self._async_abort_entries_match(
+                    {CONF_BASE_URL: user_input[CONF_BASE_URL]}
+                )
+                title = str(user_input[CONF_NAME]).strip() or DEFAULT_ENDPOINT_NAME
+                user_input[CONF_NAME] = title
+                return self.async_create_entry(
+                    title=title,
+                    data=user_input,
+                    subentries=[
+                        {
+                            "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                            "data": DEFAULT_PROFILE_OPTIONS,
+                            "title": DEFAULT_PROFILE_NAME,
+                            "unique_id": None,
+                        }
+                    ],
+                )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=_endpoint_schema(user_input),
+            errors=errors,
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_update_and_abort(
+                self._get_reauth_entry(),
+                data_updates={CONF_API_KEY: user_input[CONF_API_KEY]},
+            )
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_API_KEY): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    )
+                }
+            ),
+        )
+
+    @classmethod
+    @callback
+    @override
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {SUBENTRY_TYPE_CONVERSATION: ConversationProfileFlow}
+
+
+class ConversationProfileFlow(ConfigSubentryFlow):
+    """Create and edit conversation profiles."""
+
+    options: dict[str, Any]
+
+    @property
+    def _is_new(self) -> bool:
+        return self.source == "user"
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        self.options = DEFAULT_PROFILE_OPTIONS.copy()
+        return await self.async_step_init(user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        self.options = dict(self._get_reconfigure_subentry().data)
+        return await self.async_step_init(user_input)
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = dict(user_input)
+            title = str(data[CONF_NAME]).strip() or DEFAULT_PROFILE_NAME
+            data[CONF_NAME] = title
+            try:
+                rules = validate_service_rules(
+                    self.hass,
+                    data.get(CONF_ALLOWED_SERVICES, []),
+                    data.get(CONF_REQUIRE_SERVICE_CONFIRMATION, True),
+                )
+                data[CONF_ALLOWED_SERVICES] = [
+                    {
+                        CONF_SERVICE_DOMAIN: rule.domain,
+                        CONF_SERVICE_NAME: rule.service,
+                        CONF_ALLOW_TARGETLESS: rule.allow_targetless,
+                        CONF_REQUIRE_CONFIRMATION: rule.require_confirmation,
+                    }
+                    for rule in rules
+                ]
+            except vol.Invalid:
+                errors[CONF_ALLOWED_SERVICES] = "invalid_service"
+
+            if not errors and data.get(CONF_TEST_CONNECTION):
+                try:
+                    await async_test_connection(entry.runtime_data.client, data)
+                except openai.AuthenticationError:
+                    errors["base"] = "invalid_auth"
+                except openai.APIConnectionError:
+                    errors["base"] = "cannot_connect"
+                except openai.RateLimitError:
+                    errors["base"] = "rate_limited"
+                except openai.NotFoundError:
+                    errors["base"] = "model_or_endpoint_not_found"
+                except (openai.BadRequestError, ProviderError):
+                    errors["base"] = "invalid_provider_response"
+                except openai.OpenAIError:
+                    errors["base"] = "unknown_provider_error"
+
+            if not errors:
+                data[CONF_TEST_CONNECTION] = False
+                if self._is_new:
+                    return self.async_create_entry(title=title, data=data)
+                return self.async_update_and_abort(
+                    entry,
+                    self._get_reconfigure_subentry(),
+                    title=title,
+                    data=data,
+                )
+
+        current_title = (
+            DEFAULT_PROFILE_NAME
+            if self._is_new
+            else self._get_reconfigure_subentry().title
+        )
+        schema: dict[Any, Any] = {
+            vol.Required(CONF_NAME, default=current_title): TextSelector()
+        }
+        schema.update(
+            {
+                vol.Required(CONF_MODEL): TextSelector(),
+                vol.Required(CONF_API_MODE): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(API_MODES),
+                        mode=SelectSelectorMode.DROPDOWN,
+                        translation_key=CONF_API_MODE,
+                    )
+                ),
+                vol.Optional(CONF_PROMPT): TemplateSelector(),
+                vol.Required(CONF_MAX_TOKENS): NumberSelector(
+                    NumberSelectorConfig(min=1, max=128000, step=1)
+                ),
+                vol.Required(CONF_TEMPERATURE): NumberSelector(
+                    NumberSelectorConfig(min=0, max=2, step=0.05)
+                ),
+                vol.Required(CONF_TOP_P): NumberSelector(
+                    NumberSelectorConfig(min=0, max=1, step=0.05)
+                ),
+                vol.Required(CONF_MAX_TOOL_ITERATIONS): NumberSelector(
+                    NumberSelectorConfig(min=1, max=50, step=1)
+                ),
+                vol.Required(CONF_ENABLE_ASSIST_TOOLS): bool,
+                vol.Required(CONF_ENABLE_SERVICE_TOOLS): bool,
+                vol.Optional(CONF_ALLOWED_SERVICES): ObjectSelector(
+                    ObjectSelectorConfig(
+                        multiple=True,
+                        label_field=CONF_SERVICE_NAME,
+                        translation_key=CONF_ALLOWED_SERVICES,
+                        fields={
+                            CONF_SERVICE_DOMAIN: {
+                                "required": True,
+                                "selector": TextSelector(),
+                            },
+                            CONF_SERVICE_NAME: {
+                                "required": True,
+                                "selector": TextSelector(),
+                            },
+                            CONF_ALLOW_TARGETLESS: {
+                                "selector": {"boolean": {}},
+                            },
+                            CONF_REQUIRE_CONFIRMATION: {
+                                "selector": {"boolean": {}},
+                            },
+                        },
+                    )
+                ),
+                vol.Required(CONF_REQUIRE_SERVICE_CONFIRMATION): bool,
+                vol.Required(CONF_TEST_CONNECTION): bool,
+            }
+        )
+        suggested = self.options | {CONF_NAME: current_title} | (user_input or {})
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(schema), suggested
+            ),
+            errors=errors,
+        )

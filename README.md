@@ -1,0 +1,114 @@
+# LeonCode LLM Conversation
+
+`LeonCode LLM Conversation` is a Home Assistant custom integration for Assist.
+It connects Home Assistant to an OpenAI-compatible endpoint with a configurable
+Base URL and supports both the Responses API and Chat Completions.
+
+The integration is a conversation agent, not a Home Assistant add-on or app. It
+does not provide speech-to-text or text-to-speech. Select your existing STT and
+TTS integrations in the same Assist pipeline.
+
+## Requirements
+
+- Home Assistant 2026.8.0 or newer
+- An OpenAI-compatible HTTP endpoint and API key
+- A model that supports the selected API mode and, for control, function tools
+
+## Installation with HACS
+
+1. Open HACS in Home Assistant.
+2. Add `https://github.com/leoncode-hacs/llm-conversation` as a custom repository
+   of type **Integration**.
+3. Install **LeonCode LLM Conversation** and restart Home Assistant.
+4. Add the integration under **Settings → Devices & services**.
+
+## Endpoint and profiles
+
+The main config entry contains the endpoint name, API key, and complete Base URL.
+The integration normalizes a trailing slash but never appends `/v1`. For an
+OpenAI-compatible gateway such as OmniRoute, copy the exact Base URL supplied by
+the provider and enter the provider's model identifier in the conversation
+profile.
+
+Saving an endpoint does not call the model. Each endpoint starts with one
+conversation profile, and more profiles can be added as config subentries. A
+profile selects:
+
+- model and API mode (`Responses API` or `Chat Completions`);
+- system instructions and output limits;
+- `temperature`, `top_p`, and the maximum tool-loop count;
+- native Home Assistant Assist tools;
+- optional allowlisted Home Assistant services;
+- an optional real connection test before saving.
+
+The connection test sends a minimal request without tools and may incur provider
+costs. Provider-specific models may reject optional sampling parameters; that
+error is returned without exposing the API key.
+
+## Assist pipeline
+
+After setup, select the profile's conversation entity as the conversation agent
+in an Assist pipeline. Choose STT and TTS providers separately. Native Assist
+tools are enabled by default and remain the preferred way to control exposed
+lights, query state, manage to-do or shopping lists, use timers, and access new
+tools added by Home Assistant.
+
+Only entities exposed to Assist are available to native Assist tools. Configure
+exposure under **Settings → Voice assistants → Expose**.
+
+## Allowlisted service tools
+
+General service tools are disabled by default. When enabled, every permitted
+service is configured as an exact domain/service pair. Wildcards are not
+supported. For example, create two rules in the profile editor equivalent to:
+
+```yaml
+- domain: light
+  service: turn_on
+  allow_targetless: false
+  require_confirmation: false
+
+- domain: notify
+  service: mobile_app
+  allow_targetless: true
+  require_confirmation: true
+```
+
+Each service becomes a separate model tool such as
+`ha_service_light_turn_on`. Home Assistant's registered service schema validates
+the arguments. Targeted calls are rejected unless every resolved entity is
+exposed to Assist. Services without a target are rejected unless their rule has
+`allow_targetless` enabled.
+
+## Confirmations and security
+
+Allowlisted service calls require confirmation by default. A request is first
+validated and stored only in memory, bound to the endpoint, profile,
+conversation, and Home Assistant user. It expires after two minutes and can be
+used only once. The confirmation tool is not available during the model turn
+that creates the pending action; only a later user message can confirm it.
+
+Native Assist tools are not wrapped in this extra confirmation layer and retain
+Home Assistant's normal exposure and intent behavior.
+
+The integration does not expose shell commands, files, templates, SQL, arbitrary
+HTTP requests, free-form provider headers, or free-form provider JSON. API keys
+are stored as password fields and are never deliberately included in logs or
+provider error messages.
+
+## Development
+
+```bash
+python -m compileall custom_components
+ruff check .
+pytest
+```
+
+Releases should be tagged using semantic versions matching the integration
+version in `manifest.json`.
+
+## License
+
+Copyright 2026 LeonCode contributors.
+
+Licensed under the Apache License, Version 2.0. See `LICENSE`.

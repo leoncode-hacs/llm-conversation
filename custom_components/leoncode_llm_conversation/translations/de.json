@@ -1,0 +1,104 @@
+{
+  "title": "LeonCode LLM Conversation",
+  "config": {
+    "step": {
+      "user": {
+        "title": "OpenAI-kompatibler Endpunkt",
+        "description": "Richte einen Endpunkt ein. Beim Speichern dieses Schritts wird keine Modellanfrage gesendet.",
+        "data": {
+          "name": "Name des Endpunkts",
+          "api_key": "API-Schlüssel",
+          "base_url": "Base-URL"
+        },
+        "data_description": {
+          "base_url": "Gib die vollständige Anbieter-URL ein. Die Integration ergänzt /v1 nicht automatisch."
+        }
+      },
+      "reauth_confirm": {
+        "title": "API-Schlüssel aktualisieren",
+        "description": "Gib einen neuen API-Schlüssel für diesen Endpunkt ein.",
+        "data": {
+          "api_key": "API-Schlüssel"
+        }
+      }
+    },
+    "error": {
+      "invalid_base_url": "Gib eine HTTP- oder HTTPS-URL mit einem gültigen Host ein."
+    },
+    "abort": {
+      "already_configured": "Diese Base-URL ist bereits eingerichtet.",
+      "reauth_successful": "Der API-Schlüssel wurde erfolgreich aktualisiert."
+    }
+  },
+  "config_subentries": {
+    "conversation": {
+      "entry_type": "Konversationsprofil",
+      "initiate_flow": {
+        "user": "Konversationsprofil hinzufügen",
+        "reconfigure": "Konversationsprofil neu konfigurieren"
+      },
+      "step": {
+        "init": {
+          "title": "Konversationsprofil",
+          "description": "Konfiguriere Modell, API-Modus und Home-Assistant-Werkzeuge für dieses Profil.",
+          "data": {
+            "name": "Profilname",
+            "model": "Modell",
+            "api_mode": "API-Modus",
+            "prompt": "Anweisungen",
+            "max_tokens": "Maximale Ausgabetokens",
+            "temperature": "Temperatur",
+            "top_p": "Top P",
+            "max_tool_iterations": "Maximale Werkzeugschleifen",
+            "enable_assist_tools": "Native Assist-Werkzeuge aktivieren",
+            "enable_service_tools": "Positiv gelistete Service-Werkzeuge aktivieren",
+            "allowed_services": "Erlaubte Services",
+            "require_service_confirmation": "Standardmäßig Bestätigung verlangen",
+            "test_connection": "Verbindung vor dem Speichern testen"
+          },
+          "data_description": {
+            "allowed_services": "Jede Regel erlaubt genau ein Domain-/Service-Paar. Ziellose Nutzung und Bestätigung lassen sich pro Regel steuern.",
+            "test_connection": "Sendet eine minimale Modellanfrage ohne Werkzeuge. Dabei können Anbieterkosten entstehen."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Der konfigurierte Endpunkt ist nicht erreichbar.",
+        "invalid_auth": "Die Authentifizierung ist fehlgeschlagen.",
+        "rate_limited": "Das Anfragelimit des Anbieters wurde erreicht.",
+        "model_or_endpoint_not_found": "Das ausgewählte Modell oder der Endpunkt wurde nicht gefunden.",
+        "invalid_provider_response": "Der Anbieter hat die Anfrage abgelehnt oder eine ungültige Antwort geliefert.",
+        "unknown_provider_error": "Der Anbieter hat einen unbekannten Fehler zurückgegeben.",
+        "invalid_service": "Mindestens eine Service-Regel ist ungültig, doppelt oder derzeit nicht in Home Assistant registriert."
+      },
+      "abort": {
+        "entry_not_loaded": "Der Endpunkt muss geladen sein, bevor Profile geändert werden können.",
+        "reconfigure_successful": "Das Profil wurde erfolgreich aktualisiert."
+      }
+    }
+  },
+  "selector": {
+    "api_mode": {
+      "options": {
+        "responses": "Responses API",
+        "chat_completions": "Chat Completions"
+      }
+    },
+    "allowed_services": {
+      "fields": {
+        "domain": {
+          "name": "Domain"
+        },
+        "service": {
+          "name": "Service"
+        },
+        "allow_targetless": {
+          "name": "Aufrufe ohne Ziel erlauben"
+        },
+        "require_confirmation": {
+          "name": "Bestätigung verlangen"
+        }
+      }
+    }
+  }
+}
