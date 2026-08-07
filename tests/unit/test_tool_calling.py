@@ -5,6 +5,7 @@ from homeassistant.helpers import llm
 
 from custom_components.leoncode_llm_conversation.tool_calling import (
     chat_messages,
+    normalize_tool_arguments,
     parse_arguments,
     responses_messages,
 )
@@ -15,6 +16,39 @@ def test_parse_arguments_requires_object() -> None:
     assert parse_arguments('{"entity_id":"light.kitchen"}') == {
         "entity_id": "light.kitchen"
     }
+
+
+def test_normalize_native_intent_tool_arguments() -> None:
+    """Empty optional intent slots are omitted before Home Assistant sees them."""
+    intent_tool = object.__new__(llm.IntentTool)
+    intent_tool.name = "HassTurnOff"
+    api = type("API", (), {"tools": [intent_tool]})()
+
+    assert normalize_tool_arguments(
+        api,
+        "HassTurnOff",
+        {
+            "name": "Nachttischlampe",
+            "area": "Jan's Zimmer",
+            "floor": " ",
+            "domain": ["light"],
+            "device_class": [],
+            "optional": None,
+        },
+    ) == {
+        "name": "Nachttischlampe",
+        "area": "Jan's Zimmer",
+        "domain": ["light"],
+    }
+
+
+def test_do_not_normalize_non_intent_tool_arguments() -> None:
+    """Custom tools keep empty values because they may be meaningful."""
+    custom_tool = type("Tool", (), {"name": "custom_tool"})()
+    api = type("API", (), {"tools": [custom_tool]})()
+    arguments = {"value": "", "items": [], "options": {}, "nullable": None}
+
+    assert normalize_tool_arguments(api, "custom_tool", arguments) is arguments
 
 
 def test_convert_tool_history() -> None:

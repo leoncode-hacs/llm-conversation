@@ -121,3 +121,36 @@ def parse_arguments(arguments: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("Tool arguments must be a JSON object")
     return value
+
+
+def normalize_tool_arguments(
+    api: llm.APIInstance | None,
+    tool_name: str,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    """Remove empty optional slots from native Home Assistant intent tools.
+
+    Compatible providers sometimes serialize unused optional function arguments as
+    empty strings or arrays. Home Assistant's intent tools treat every present
+    argument as a slot and correctly reject empty values such as ``floor: ""``.
+    Omitting those unused slots preserves the provider's meaningful constraints and
+    matches the intent tool schema semantics.
+
+    This normalization is deliberately restricted to Home Assistant ``IntentTool``
+    instances. Empty values can be meaningful for custom tools and allowlisted
+    service calls, so their arguments must remain untouched.
+    """
+    if api is None:
+        return arguments
+
+    tool = next((tool for tool in api.tools if tool.name == tool_name), None)
+    if not isinstance(tool, llm.IntentTool):
+        return arguments
+
+    return {
+        key: value
+        for key, value in arguments.items()
+        if value is not None
+        and not (isinstance(value, str) and not value.strip())
+        and not (isinstance(value, (list, dict)) and not value)
+    }

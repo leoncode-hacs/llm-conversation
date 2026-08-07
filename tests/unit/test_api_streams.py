@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import httpx
 import openai
 import pytest
+from homeassistant.helpers import llm
 
 from custom_components.leoncode_llm_conversation.api import (
     ProviderError,
@@ -65,6 +66,16 @@ class AdapterChatLog(TraceLog):
     async def async_add_delta_content_stream(self, _agent_id: str, stream: Any):
         async for delta in stream:
             yield delta
+
+
+class IntentTraceLog(TraceLog):
+    """Trace log exposing one native Home Assistant intent tool."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        intent_tool = object.__new__(llm.IntentTool)
+        intent_tool.name = "HassTurnOff"
+        self.llm_api = SimpleNamespace(tools=[intent_tool])
 
 
 def test_integer_option_normalizes_number_selector_floats() -> None:
@@ -320,6 +331,39 @@ async def test_responses_done_event_can_reference_call_id() -> None:
     )
 
 
+async def test_responses_omits_empty_native_intent_slots() -> None:
+    """Responses does not pass provider-generated empty slots to HassTurnOff."""
+    events = AsyncItems(
+        SimpleNamespace(
+            type="response.output_item.added",
+            item=SimpleNamespace(
+                type="function_call",
+                id="item-a",
+                call_id="call-a",
+                name="HassTurnOff",
+                arguments="",
+            ),
+        ),
+        SimpleNamespace(
+            type="response.function_call_arguments.done",
+            item_id="item-a",
+            arguments=(
+                "{\"name\":\"Nachttischlampe\",\"area\":\"Jan's Zimmer\","
+                '"floor":"","domain":["light"],"device_class":[]}'
+            ),
+        ),
+    )
+
+    deltas = [delta async for delta in _responses_stream(IntentTraceLog(), events)]
+    call = next(delta["tool_calls"][0] for delta in deltas if "tool_calls" in delta)
+
+    assert call.tool_args == {
+        "name": "Nachttischlampe",
+        "area": "Jan's Zimmer",
+        "domain": ["light"],
+    }
+
+
 async def test_chat_completions_fragmented_parallel_tool_calls() -> None:
     """Chat Completions fragments are joined by tool-call index."""
     chunks = AsyncItems(
@@ -376,6 +420,46 @@ async def test_chat_completions_fragmented_parallel_tool_calls() -> None:
         ("call-a", "tool_a", {"value": 1}),
         ("call-b", "tool_b", {"value": 2}),
     ]
+
+
+async def test_chat_completions_omits_empty_native_intent_slots() -> None:
+    """Chat Completions removes empty native intent slots after assembly."""
+    chunks = AsyncItems(
+        SimpleNamespace(
+            usage=None,
+            choices=[
+                SimpleNamespace(
+                    finish_reason="tool_calls",
+                    delta=SimpleNamespace(
+                        content=None,
+                        tool_calls=[
+                            SimpleNamespace(
+                                index=0,
+                                id="call-a",
+                                function=SimpleNamespace(
+                                    name="HassTurnOff",
+                                    arguments=(
+                                        '{"name":"Nachttischlampe",'
+                                        "\"area\":\"Jan's Zimmer\",\"floor\":\"\","
+                                        '"domain":["light"],"device_class":[]}'
+                                    ),
+                                ),
+                            )
+                        ],
+                    ),
+                )
+            ],
+        )
+    )
+
+    deltas = [delta async for delta in _chat_stream(IntentTraceLog(), chunks)]
+    call = next(delta["tool_calls"][0] for delta in deltas if "tool_calls" in delta)
+
+    assert call.tool_args == {
+        "name": "Nachttischlampe",
+        "area": "Jan's Zimmer",
+        "domain": ["light"],
+    }
 
 
 @pytest.mark.parametrize("adapter", [_responses_stream, _chat_stream])

@@ -3,6 +3,16 @@
 All notable changes to LeonCode LLM Conversation are documented here. Releases
 follow semantic versioning.
 
+## 0.2.1 - 2026-08-07
+
+### Fixed
+
+- Omit empty optional arguments from native Home Assistant intent tool calls so
+  providers that emit values such as `floor: ""` no longer cause an
+  `InvalidSlotInfo` error.
+- Keep empty values unchanged for custom tools and allowlisted service tools,
+  where they may be intentional.
+
 ## 0.2.0 - 2026-08-07
 
 ### Added

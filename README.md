@@ -128,9 +128,9 @@ integration version in `manifest.json`, and the project version in
 `pyproject.toml` must always match:
 
 ```text
-GitHub release: v0.2.0
-manifest.json:  0.2.0
-pyproject.toml: 0.2.0
+GitHub release: v0.2.1
+manifest.json:  0.2.1
+pyproject.toml: 0.2.1
 ```
 
 HACS uses published GitHub releases for updates. To install an older available

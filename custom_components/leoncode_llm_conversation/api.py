@@ -37,6 +37,7 @@ from .model_catalog import ModelCapabilities
 from .tool_calling import (
     chat_messages,
     chat_tools,
+    normalize_tool_arguments,
     parse_arguments,
     response_tools,
     responses_messages,
@@ -203,7 +204,13 @@ async def _responses_stream(
                 call = _pop_response_call(calls, item_id)
                 if call is not None:
                     arguments = getattr(event, "arguments", None) or call["arguments"]
-                    yield {"tool_calls": [_response_tool_input(call, arguments)]}
+                    yield {
+                        "tool_calls": [
+                            _response_tool_input(
+                                getattr(chat_log, "llm_api", None), call, arguments
+                            )
+                        ]
+                    }
             elif event_type == "response.output_item.done":
                 item = getattr(event, "item", None)
                 item_id = getattr(item, "id", "")
@@ -211,7 +218,13 @@ async def _responses_stream(
                 call = _pop_response_call(calls, item_id or call_id)
                 if call is not None:
                     arguments = getattr(item, "arguments", None) or call["arguments"]
-                    yield {"tool_calls": [_response_tool_input(call, arguments)]}
+                    yield {
+                        "tool_calls": [
+                            _response_tool_input(
+                                getattr(chat_log, "llm_api", None), call, arguments
+                            )
+                        ]
+                    }
             elif event_type == "response.completed":
                 usage = getattr(getattr(event, "response", None), "usage", None)
                 if usage:
@@ -251,14 +264,19 @@ def _pop_response_call(
     return None
 
 
-def _response_tool_input(call: dict[str, str], arguments: str) -> llm.ToolInput:
+def _response_tool_input(
+    api: llm.APIInstance | None, call: dict[str, str], arguments: str
+) -> llm.ToolInput:
     """Validate and convert one complete Responses tool call."""
     if not call["id"] or not call["name"]:
         raise ProviderError("Provider returned an incomplete tool call")
+    tool_args = normalize_tool_arguments(
+        api, call["name"], parse_arguments(arguments)
+    )
     return llm.ToolInput(
         id=call["id"],
         tool_name=call["name"],
-        tool_args=parse_arguments(arguments),
+        tool_args=tool_args,
     )
 
 
@@ -417,7 +435,11 @@ async def _chat_stream(
                         llm.ToolInput(
                             id=call["id"],
                             tool_name=call["name"],
-                            tool_args=parse_arguments(call["arguments"]),
+                            tool_args=normalize_tool_arguments(
+                                getattr(chat_log, "llm_api", None),
+                                call["name"],
+                                parse_arguments(call["arguments"]),
+                            ),
                         )
                         for _, call in sorted(calls.items())
                     ]
@@ -434,7 +456,11 @@ async def _chat_stream(
                 llm.ToolInput(
                     id=call["id"],
                     tool_name=call["name"],
-                    tool_args=parse_arguments(call["arguments"]),
+                    tool_args=normalize_tool_arguments(
+                        getattr(chat_log, "llm_api", None),
+                        call["name"],
+                        parse_arguments(call["arguments"]),
+                    ),
                 )
                 for _, call in sorted(calls.items())
             ]
