@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">LeonCode LLM Conversation</title>
+  <desc id="desc">A house-shaped conversation bubble with connected AI nodes.</desc>
+  <circle cx="256" cy="256" r="232" fill="#14214d"/>
+  <polygon points="96,246 256,102 416,246 416,380 300,380 256,438 212,380 96,380" fill="#41a7ff"/>
+  <polygon points="137,259 256,152 375,259 375,339 282,339 256,374 230,339 137,339" fill="#14214d"/>
+  <rect x="181" y="270" width="150" height="24" rx="12" fill="#f5f8ff"/>
+  <rect x="181" y="319" width="99" height="24" rx="12" fill="#f5f8ff"/>
+  <circle cx="187" cy="218" r="18" fill="#63e6ff"/>
+  <circle cx="256" cy="218" r="18" fill="#41a7ff"/>
+  <circle cx="325" cy="218" r="18" fill="#a873ff"/>
+  <rect x="205" y="213" width="33" height="10" rx="5" fill="#f5f8ff" opacity=".9"/>
+  <rect x="274" y="213" width="33" height="10" rx="5" fill="#f5f8ff" opacity=".9"/>
+</svg>

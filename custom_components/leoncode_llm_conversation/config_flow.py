@@ -73,6 +73,12 @@ def normalize_base_url(value: str) -> str:
     return urlunsplit((parsed.scheme.lower(), parsed.netloc, path, "", ""))
 
 
+def _normalize_integer_profile_options(data: dict[str, Any]) -> None:
+    """Persist integer-only NumberSelector options canonically."""
+    data[CONF_MAX_TOKENS] = int(data[CONF_MAX_TOKENS])
+    data[CONF_MAX_TOOL_ITERATIONS] = int(data[CONF_MAX_TOOL_ITERATIONS])
+
+
 def _endpoint_schema(suggested: Mapping[str, Any] | None = None) -> vol.Schema:
     values = suggested or {}
     return vol.Schema(
@@ -198,6 +204,7 @@ class ConversationProfileFlow(ConfigSubentryFlow):
             data = dict(user_input)
             title = str(data[CONF_NAME]).strip() or DEFAULT_PROFILE_NAME
             data[CONF_NAME] = title
+            _normalize_integer_profile_options(data)
             try:
                 rules = validate_service_rules(
                     self.hass,

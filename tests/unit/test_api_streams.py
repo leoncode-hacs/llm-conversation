@@ -1,13 +1,22 @@
 """Tests for both streaming API adapters."""
 
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
 from custom_components.leoncode_llm_conversation.api import (
     ProviderError,
+    _async_chat_completions,
+    _async_responses,
     _chat_stream,
+    _integer_option,
     _responses_stream,
+)
+from custom_components.leoncode_llm_conversation.const import (
+    CONF_MAX_TOKENS,
+    CONF_MAX_TOOL_ITERATIONS,
 )
 
 
@@ -30,6 +39,78 @@ class TraceLog:
 
     def async_trace(self, data: dict) -> None:
         self.traces.append(data)
+
+
+class AdapterChatLog(TraceLog):
+    """Minimal chat log used to exercise complete API adapter requests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.content = []
+        self.llm_api = None
+        self.unresponded_tool_results = []
+
+    async def async_add_delta_content_stream(self, _agent_id: str, stream: Any):
+        async for delta in stream:
+            yield delta
+
+
+def test_integer_option_normalizes_number_selector_floats() -> None:
+    """Integer profile options tolerate Home Assistant's float serialization."""
+    options = {CONF_MAX_TOOL_ITERATIONS: 10.0, CONF_MAX_TOKENS: 1000.0}
+
+    assert _integer_option(options, CONF_MAX_TOOL_ITERATIONS, 10) == 10
+    assert _integer_option(options, CONF_MAX_TOKENS, 1000) == 1000
+
+
+async def test_responses_adapter_accepts_number_selector_floats() -> None:
+    """Responses uses integer request values when profile values are floats."""
+    create = AsyncMock(
+        return_value=AsyncItems(
+            SimpleNamespace(type="response.output_text.delta", delta="Done")
+        )
+    )
+    client = SimpleNamespace(responses=SimpleNamespace(create=create))
+
+    await _async_responses(
+        client,
+        AdapterChatLog(),
+        "agent-id",
+        {CONF_MAX_TOOL_ITERATIONS: 10.0, CONF_MAX_TOKENS: 1000.0},
+    )
+
+    assert create.await_args.kwargs["max_output_tokens"] == 1000
+    assert isinstance(create.await_args.kwargs["max_output_tokens"], int)
+
+
+async def test_chat_adapter_accepts_number_selector_floats() -> None:
+    """Chat Completions uses integers when profile values are floats."""
+    create = AsyncMock(
+        return_value=AsyncItems(
+            SimpleNamespace(
+                usage=None,
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop",
+                        delta=SimpleNamespace(content="Done", tool_calls=None),
+                    )
+                ],
+            )
+        )
+    )
+    client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+
+    await _async_chat_completions(
+        client,
+        AdapterChatLog(),
+        "agent-id",
+        {CONF_MAX_TOOL_ITERATIONS: 10.0, CONF_MAX_TOKENS: 1000.0},
+    )
+
+    assert create.await_args.kwargs["max_tokens"] == 1000
+    assert isinstance(create.await_args.kwargs["max_tokens"], int)
 
 
 async def test_responses_parallel_fragmented_tool_calls() -> None:

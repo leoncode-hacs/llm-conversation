@@ -104,8 +104,26 @@ ruff check .
 pytest
 ```
 
-Releases should be tagged using semantic versions matching the integration
-version in `manifest.json`.
+## Versions, updates, and downgrades
+
+Published versions use semantic versioning. The GitHub release tag, the
+integration version in `manifest.json`, and the project version in
+`pyproject.toml` must always match:
+
+```text
+GitHub release: v0.1.1
+manifest.json:  0.1.1
+pyproject.toml: 0.1.1
+```
+
+HACS uses published GitHub releases for updates. To install an older available
+version, open the integration in HACS, choose the download/redownload action,
+and select the desired release. Restart Home Assistant after changing versions.
+
+For maintainers, merge and validate a version bump first, then create and push
+the matching `vMAJOR.MINOR.PATCH` tag. The release workflow verifies the version
+files and publishes the GitHub release. User-visible changes belong in
+`CHANGELOG.md` before the tag is created.
 
 ## License
 

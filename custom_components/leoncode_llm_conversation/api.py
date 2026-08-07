@@ -43,6 +43,17 @@ class ProviderAuthenticationError(ProviderError):
     """Provider rejected the configured credentials."""
 
 
+def _integer_option(options: dict[str, Any], key: str, default: int) -> int:
+    """Return a numeric profile option as an integer.
+
+    Home Assistant's NumberSelector serializes values as floats, including
+    selectors whose step is one.  Normalize at the API boundary so existing
+    config entries remain compatible and values passed to ``range`` and the
+    OpenAI client always have the expected type.
+    """
+    return int(options.get(key, default))
+
+
 async def async_test_connection(
     client: openai.AsyncOpenAI, options: dict[str, Any]
 ) -> None:
@@ -90,11 +101,15 @@ async def _async_responses(
     agent_id: str,
     options: dict[str, Any],
 ) -> None:
-    for _ in range(options.get(CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS)):
+    max_tool_iterations = _integer_option(
+        options, CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS
+    )
+    max_tokens = _integer_option(options, CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS)
+    for _ in range(max_tool_iterations):
         kwargs: dict[str, Any] = {
             "model": options.get(CONF_MODEL, DEFAULT_MODEL),
             "input": responses_messages(chat_log.content),
-            "max_output_tokens": options.get(CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS),
+            "max_output_tokens": max_tokens,
             "temperature": options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE),
             "top_p": options.get(CONF_TOP_P, DEFAULT_TOP_P),
             "stream": True,
@@ -224,11 +239,15 @@ async def _async_chat_completions(
     agent_id: str,
     options: dict[str, Any],
 ) -> None:
-    for _ in range(options.get(CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS)):
+    max_tool_iterations = _integer_option(
+        options, CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS
+    )
+    max_tokens = _integer_option(options, CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS)
+    for _ in range(max_tool_iterations):
         kwargs: dict[str, Any] = {
             "model": options.get(CONF_MODEL, DEFAULT_MODEL),
             "messages": chat_messages(chat_log.content),
-            "max_tokens": options.get(CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS),
+            "max_tokens": max_tokens,
             "temperature": options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE),
             "top_p": options.get(CONF_TOP_P, DEFAULT_TOP_P),
             "stream": True,
