@@ -42,6 +42,7 @@ from .const import (
     CONF_API_MODE,
     CONF_AREA_ID,
     CONF_BASE_URL,
+    CONF_DEVICE_LOCATIONS,
     CONF_ENABLE_ASSIST_TOOLS,
     CONF_ENABLE_SERVICE_TOOLS,
     CONF_ENABLE_TEMPERATURE,
@@ -123,6 +124,40 @@ async def _async_normalize_persons(
             person[CONF_AREA_ID] = area_id
         persons.append(person)
     data[CONF_PERSONS] = persons
+
+
+async def _async_normalize_device_locations(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> None:
+    """Validate anonymous device accounts with a fixed area context."""
+    users = {user.id for user in await hass.auth.async_get_users()}
+    areas = ar.async_get(hass)
+    locations: list[dict[str, str]] = []
+    seen_users: set[str] = set()
+    person_users = {
+        str(person.get(CONF_USER_ID, "")).strip()
+        for person in data.get(CONF_PERSONS, [])
+        if isinstance(person, dict)
+    }
+    for raw_location in data.get(CONF_DEVICE_LOCATIONS, []):
+        if not isinstance(raw_location, dict):
+            raise vol.Invalid("Invalid device location")
+        raw_user_id = raw_location.get(CONF_USER_ID)
+        raw_area_id = raw_location.get(CONF_AREA_ID)
+        user_id = "" if raw_user_id is None else str(raw_user_id).strip()
+        area_id = "" if raw_area_id is None else str(raw_area_id).strip()
+        if (
+            not user_id
+            or not area_id
+            or user_id not in users
+            or areas.async_get_area(area_id) is None
+            or user_id in seen_users
+            or user_id in person_users
+        ):
+            raise vol.Invalid("Invalid device location")
+        seen_users.add(user_id)
+        locations.append({CONF_USER_ID: user_id, CONF_AREA_ID: area_id})
+    data[CONF_DEVICE_LOCATIONS] = locations
 
 
 def _endpoint_schema(suggested: Mapping[str, Any] | None = None) -> vol.Schema:
@@ -290,6 +325,10 @@ class ConversationProfileFlow(ConfigSubentryFlow):
             except vol.Invalid:
                 errors[CONF_PERSONS] = "invalid_person"
             try:
+                await _async_normalize_device_locations(self.hass, data)
+            except vol.Invalid:
+                errors[CONF_DEVICE_LOCATIONS] = "invalid_device_location"
+            try:
                 rules = validate_service_rules(
                     self.hass,
                     data.get(CONF_ALLOWED_SERVICES, []),
@@ -423,6 +462,28 @@ class ConversationProfileFlow(ConfigSubentryFlow):
                                 "selector": TextSelector(),
                             },
                             CONF_AREA_ID: {
+                                "selector": AreaSelector(),
+                            },
+                        },
+                    )
+                ),
+                vol.Optional(CONF_DEVICE_LOCATIONS): ObjectSelector(
+                    ObjectSelectorConfig(
+                        multiple=True,
+                        label_field=CONF_USER_ID,
+                        translation_key=CONF_DEVICE_LOCATIONS,
+                        fields={
+                            CONF_USER_ID: {
+                                "required": True,
+                                "selector": SelectSelector(
+                                    SelectSelectorConfig(
+                                        options=users,
+                                        mode=SelectSelectorMode.DROPDOWN,
+                                    )
+                                ),
+                            },
+                            CONF_AREA_ID: {
+                                "required": True,
                                 "selector": AreaSelector(),
                             },
                         },

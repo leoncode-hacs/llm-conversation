@@ -7,12 +7,14 @@ import voluptuous as vol
 from homeassistant.helpers import area_registry as ar
 
 from custom_components.leoncode_llm_conversation.config_flow import (
+    _async_normalize_device_locations,
     _async_normalize_persons,
     _normalize_integer_profile_options,
     normalize_base_url,
 )
 from custom_components.leoncode_llm_conversation.const import (
     CONF_AREA_ID,
+    CONF_DEVICE_LOCATIONS,
     CONF_MAX_TOKENS,
     CONF_MAX_TOOL_ITERATIONS,
     CONF_PERSON_NAME,
@@ -122,3 +124,58 @@ async def test_duplicate_person_user_is_rejected(hass) -> None:
 
     with pytest.raises(vol.Invalid):
         await _async_normalize_persons(hass, data)
+
+
+async def test_device_location_options_are_normalized(hass) -> None:
+    """A technical account can carry a fixed area without a person name."""
+    area = ar.async_get(hass).async_create("Küche")
+    hass.auth.async_get_users = AsyncMock(
+        return_value=[type("User", (), {"id": "kuechetablet"})()]
+    )
+    data = {
+        CONF_PERSONS: [],
+        CONF_DEVICE_LOCATIONS: [
+            {CONF_USER_ID: " kuechetablet ", CONF_AREA_ID: area.id}
+        ],
+    }
+
+    await _async_normalize_device_locations(hass, data)
+
+    assert data[CONF_DEVICE_LOCATIONS] == [
+        {CONF_USER_ID: "kuechetablet", CONF_AREA_ID: area.id}
+    ]
+
+
+async def test_device_location_requires_valid_area(hass) -> None:
+    """A location mapping without an existing area is rejected."""
+    hass.auth.async_get_users = AsyncMock(
+        return_value=[type("User", (), {"id": "tablet"})()]
+    )
+    data = {
+        CONF_PERSONS: [],
+        CONF_DEVICE_LOCATIONS: [
+            {CONF_USER_ID: "tablet", CONF_AREA_ID: "missing-area"}
+        ],
+    }
+
+    with pytest.raises(vol.Invalid):
+        await _async_normalize_device_locations(hass, data)
+
+
+async def test_user_cannot_be_person_and_device_location(hass) -> None:
+    """One account cannot provide conflicting personal and device context."""
+    area = ar.async_get(hass).async_create("Küche")
+    hass.auth.async_get_users = AsyncMock(
+        return_value=[type("User", (), {"id": "jan-user"})()]
+    )
+    data = {
+        CONF_PERSONS: [
+            {CONF_USER_ID: "jan-user", CONF_PERSON_NAME: "Jan"}
+        ],
+        CONF_DEVICE_LOCATIONS: [
+            {CONF_USER_ID: "jan-user", CONF_AREA_ID: area.id}
+        ],
+    }
+
+    with pytest.raises(vol.Invalid):
+        await _async_normalize_device_locations(hass, data)

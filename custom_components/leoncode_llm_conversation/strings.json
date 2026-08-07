@@ -56,6 +56,7 @@
             "max_tool_iterations": "Maximum tool iterations",
             "enable_assist_tools": "Enable native Assist tools",
             "persons": "People",
+            "device_locations": "Device locations",
             "enable_service_tools": "Enable allowlisted service tools",
             "allowed_services": "Allowed services",
             "require_service_confirmation": "Require confirmation by default",
@@ -68,6 +69,7 @@
             "enable_temperature": "Disabled by default because reasoning and Codex models commonly reject temperature.",
             "enable_top_p": "Disabled by default because some reasoning models reject Top P.",
             "persons": "Only people configured here are identified to the model. Assign a Home Assistant user, the name exposed to the model, and optionally a personal area for phrases such as 'my room'. All other accounts remain anonymous.",
+            "device_locations": "Assign a fixed area to technical tablet or display users. The account remains anonymous, while local commands such as 'turn off the lights' use this area.",
             "allowed_services": "Each rule permits exactly one domain/service pair. Targetless use and confirmation can be controlled per rule.",
             "test_connection": "Performs one minimal, tool-free model request. This can incur provider charges."
           }
@@ -81,7 +83,8 @@
         "invalid_provider_response": "The provider rejected the request or returned an invalid response.",
         "unknown_provider_error": "The provider returned an unknown error.",
         "invalid_service": "At least one service rule is invalid, duplicated, or not currently registered in Home Assistant.",
-        "invalid_person": "At least one person is invalid, uses a duplicated Home Assistant user, or references an unavailable user or area."
+        "invalid_person": "At least one person is invalid, uses a duplicated Home Assistant user, or references an unavailable user or area.",
+        "invalid_device_location": "At least one device location is invalid, duplicates a Home Assistant user, is also configured as a person, or references an unavailable user or area."
       },
       "abort": {
         "entry_not_loaded": "The endpoint must be loaded before profiles can be changed.",
@@ -135,6 +138,16 @@
         },
         "area_id": {
           "name": "Personal area (optional)"
+        }
+      }
+    },
+    "device_locations": {
+      "fields": {
+        "user_id": {
+          "name": "Device Home Assistant user"
+        },
+        "area_id": {
+          "name": "Fixed area"
         }
       }
     }

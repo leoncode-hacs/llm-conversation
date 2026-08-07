@@ -3,6 +3,25 @@
 All notable changes to LeonCode LLM Conversation are documented here. Releases
 follow semantic versioning.
 
+## 0.4.0 - 2026-08-07
+
+### Added
+
+- Separate per-profile device-location mappings for technical Home Assistant
+  users such as wall tablets and displays.
+- Anonymous area context for local commands: a mapping such as
+  `kuechetablet` to `Küche` lets a command such as "Mach das Licht aus" target
+  the exact configured area without identifying the account as a person.
+- Sanitized `user_area_type` prompt variable distinguishing `personal` from
+  `device` area context.
+
+### Security
+
+- Device-location mappings never expose the technical Home Assistant account
+  name to the model and never create a person identity.
+- The same Home Assistant user cannot be configured as both a person and a
+  device location in one profile.
+
 ## 0.3.0 - 2026-08-07
 
 ### Added

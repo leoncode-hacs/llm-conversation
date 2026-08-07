@@ -15,6 +15,7 @@ from .api import ProviderAuthenticationError, async_handle_chat_log
 from .confirmation import ConfirmationStore
 from .const import (
     CONF_ALLOWED_SERVICES,
+    CONF_DEVICE_LOCATIONS,
     CONF_ENABLE_ASSIST_TOOLS,
     CONF_ENABLE_SERVICE_TOOLS,
     CONF_MODEL,
@@ -112,7 +113,10 @@ class LeonCodeConversationEntity(
         identity = await async_resolve_conversation_identity(
             self.hass,
             user_input.context,
-            {CONF_PERSONS: options.get(CONF_PERSONS, [])},
+            {
+                CONF_PERSONS: options.get(CONF_PERSONS, []),
+                CONF_DEVICE_LOCATIONS: options.get(CONF_DEVICE_LOCATIONS, []),
+            },
         )
         prompt = prepare_identity_prompt(
             options.get(CONF_PROMPT) or DEFAULT_PROMPT, identity

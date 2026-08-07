@@ -124,6 +124,21 @@ such as "mein Zimmer" as the exact configured area when calling native Assist
 tools. The area still has to exist and the target entities still have to be
 exposed to Assist.
 
+## Anonymous device locations
+
+Technical Home Assistant users for wall tablets and displays can be assigned a
+fixed area separately from people. For example, map the user `kuechetablet` to
+the Home Assistant area `Küche`. The account remains anonymous: the model does
+not receive the technical account name and `user_name` stays empty. It receives
+`Küche` as `user_area` and `device` as `user_area_type` instead.
+
+This lets a local request such as "Mach das Licht aus" or "Schalte hier das
+Licht aus" use the exact area `Küche`. A device location is not a personal room,
+so phrases such as "mein Zimmer" are not interpreted as belonging to an unknown
+person. One Home Assistant user cannot be configured as both a person and a
+device location in the same profile. Areas and target entities remain subject
+to Home Assistant's normal Assist exposure rules.
+
 The integration does not expose shell commands, files, templates, SQL, arbitrary
 HTTP requests, free-form provider headers, or free-form provider JSON. API keys
 are stored as password fields and are never deliberately included in logs or
@@ -144,9 +159,9 @@ integration version in `manifest.json`, and the project version in
 `pyproject.toml` must always match:
 
 ```text
-GitHub release: v0.3.0
-manifest.json:  0.3.0
-pyproject.toml: 0.3.0
+GitHub release: v0.4.0
+manifest.json:  0.4.0
+pyproject.toml: 0.4.0
 ```
 
 HACS uses published GitHub releases for updates. To install an older available

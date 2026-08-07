@@ -6,6 +6,7 @@ from homeassistant.helpers import template
 
 from custom_components.leoncode_llm_conversation.const import (
     CONF_AREA_ID,
+    CONF_DEVICE_LOCATIONS,
     CONF_PERSON_NAME,
     CONF_PERSONS,
     CONF_USER_ID,
@@ -36,7 +37,10 @@ async def test_configured_person_has_name_and_personal_area(hass) -> None:
     )
 
     assert identity == ConversationIdentity(
-        "Jan", "Jan's Zimmer", (PersonContext("Jan", "Jan's Zimmer"),)
+        "Jan",
+        "Jan's Zimmer",
+        (PersonContext("Jan", "Jan's Zimmer"),),
+        "personal",
     )
 
 
@@ -90,6 +94,23 @@ async def test_tablet_knows_configured_people_but_not_current_person(hass) -> No
     )
 
 
+async def test_configured_tablet_has_area_without_person_name(hass) -> None:
+    """A fixed device location provides area context while staying anonymous."""
+    area = ar.async_get(hass).async_create("Küche")
+    identity = await async_resolve_conversation_identity(
+        hass,
+        Context(user_id="kuechetablet"),
+        {
+            CONF_PERSONS: [],
+            CONF_DEVICE_LOCATIONS: [
+                {CONF_USER_ID: "kuechetablet", CONF_AREA_ID: area.id}
+            ],
+        },
+    )
+
+    assert identity == ConversationIdentity(None, "Küche", (), "device")
+
+
 def test_identity_prompt_overrides_home_assistant_user_name(hass) -> None:
     """The sanitized identity replaces Home Assistant's raw user name variable."""
     prompt = prepare_identity_prompt(
@@ -110,7 +131,10 @@ def test_identity_prompt_explains_my_room(hass) -> None:
     prompt = prepare_identity_prompt(
         "Du sprichst mit {{ user_name }} in {{ user_area }}.",
         ConversationIdentity(
-            "Jan", "Jan's Zimmer", (PersonContext("Jan", "Jan's Zimmer"),)
+            "Jan",
+            "Jan's Zimmer",
+            (PersonContext("Jan", "Jan's Zimmer"),),
+            "personal",
         ),
     )
     rendered = template.Template(prompt, hass).async_render({}, parse_result=False)
@@ -122,3 +146,20 @@ def test_identity_prompt_explains_my_room(hass) -> None:
     )
     assert "Interpretiere Formulierungen wie „mein Zimmer“" in rendered
     assert "- Jan: Jan's Zimmer" in rendered
+
+
+def test_identity_prompt_explains_anonymous_device_area(hass) -> None:
+    """A device area applies to local commands but does not create a person."""
+    prompt = prepare_identity_prompt(
+        "Name={{ user_name or 'unbekannt' }}, Bereich={{ user_area }}.",
+        ConversationIdentity(None, "Küche", (), "device"),
+    )
+    rendered = template.Template(prompt, hass).async_render(
+        {"user_name": "kuechetablet"}, parse_result=False
+    )
+
+    assert "Name=unbekannt, Bereich=Küche." in rendered
+    assert "kuechetablet" not in rendered
+    assert "ortsgebundenen Gerät im Home-Assistant-Bereich\nKüche" in rendered
+    assert "„Mach das Licht aus“" in rendered
+    assert "Deute „mein Zimmer“\nnicht als persönlichen Bereich" in rendered
