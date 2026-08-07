@@ -30,20 +30,37 @@ OpenAI-compatible gateway such as OmniRoute, copy the exact Base URL supplied by
 the provider and enter the provider's model identifier in the conversation
 profile.
 
+On startup, the integration makes a best-effort request to the standard
+`/models` endpoint. OmniRoute and other enriched catalogs can provide model
+names and capabilities such as reasoning support, available reasoning-effort
+levels, and whether sampling parameters are supported. If the endpoint is
+missing, restricted, or incomplete, model IDs remain editable as free text and
+the profile continues to work without catalog discovery.
+
 Saving an endpoint does not call the model. Each endpoint starts with one
 conversation profile, and more profiles can be added as config subentries. A
 profile selects:
 
 - model and API mode (`Responses API` or `Chat Completions`);
 - system instructions and output limits;
-- `temperature`, `top_p`, and the maximum tool-loop count;
+- optional `temperature` and `top_p`, reasoning effort, and the maximum
+  tool-loop count;
 - native Home Assistant Assist tools;
 - optional allowlisted Home Assistant services;
 - an optional real connection test before saving.
 
 The connection test sends a minimal request without tools and may incur provider
-costs. Provider-specific models may reject optional sampling parameters; that
-error is returned without exposing the API key.
+costs. Sampling parameters are disabled by default because reasoning and Codex
+models commonly reject them. They are sent only when explicitly enabled and
+the loaded model catalog does not mark them unsupported. If a provider still
+returns an explicit `Unsupported parameter` error for `temperature`, `top_p`,
+or reasoning effort, the integration removes only that optional parameter and
+retries the request.
+
+Reasoning effort defaults to **Automatic**, which sends no explicit value and
+lets the provider or model choose its default. The Responses API receives
+`reasoning: {effort: ...}` while Chat Completions receives
+`reasoning_effort`. Not every provider or model supports every effort level.
 
 ## Assist pipeline
 
@@ -111,9 +128,9 @@ integration version in `manifest.json`, and the project version in
 `pyproject.toml` must always match:
 
 ```text
-GitHub release: v0.1.1
-manifest.json:  0.1.1
-pyproject.toml: 0.1.1
+GitHub release: v0.2.0
+manifest.json:  0.2.0
+pyproject.toml: 0.2.0
 ```
 
 HACS uses published GitHub releases for updates. To install an older available

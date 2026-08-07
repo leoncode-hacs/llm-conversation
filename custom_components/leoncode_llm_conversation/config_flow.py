@@ -41,9 +41,12 @@ from .const import (
     CONF_BASE_URL,
     CONF_ENABLE_ASSIST_TOOLS,
     CONF_ENABLE_SERVICE_TOOLS,
+    CONF_ENABLE_TEMPERATURE,
+    CONF_ENABLE_TOP_P,
     CONF_MAX_TOKENS,
     CONF_MAX_TOOL_ITERATIONS,
     CONF_MODEL,
+    CONF_REASONING_EFFORT,
     CONF_REQUIRE_CONFIRMATION,
     CONF_REQUIRE_SERVICE_CONFIRMATION,
     CONF_SERVICE_DOMAIN,
@@ -51,6 +54,7 @@ from .const import (
     CONF_TEMPERATURE,
     CONF_TEST_CONNECTION,
     CONF_TOP_P,
+    CONF_USE_MODEL_CATALOG,
     DEFAULT_BASE_URL,
     DEFAULT_ENDPOINT_NAME,
     DEFAULT_PROFILE_NAME,
@@ -58,6 +62,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_TYPE_CONVERSATION,
 )
+from .model_catalog import ModelCatalog
 from .service_tools import validate_service_rules
 
 
@@ -176,6 +181,40 @@ class ConversationProfileFlow(ConfigSubentryFlow):
 
     options: dict[str, Any]
 
+    def _model_catalog(self) -> ModelCatalog | None:
+        """Return the best-effort catalog loaded for the endpoint."""
+        return self._get_entry().runtime_data.model_catalog
+
+    def _model_options(self) -> list[dict[str, str]]:
+        """Build model selector options from the provider catalog."""
+        catalog = self._model_catalog()
+        if catalog is None:
+            return []
+        return [
+            {"value": model.model_id, "label": model.display_name}
+            for model in sorted(
+                catalog.models.values(), key=lambda item: item.display_name.casefold()
+            )
+        ]
+
+    def _reasoning_efforts(self, model_id: str) -> list[str]:
+        """Return catalog-specific or portable reasoning effort choices."""
+        catalog = self._model_catalog()
+        model = catalog.get(model_id) if catalog else None
+        if model and model.reasoning_efforts:
+            return ["auto", *model.reasoning_efforts]
+        return [
+            "auto",
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+        ]
+
     @property
     def _is_new(self) -> bool:
         return self.source == "user"
@@ -234,7 +273,7 @@ class ConversationProfileFlow(ConfigSubentryFlow):
                     errors["base"] = "rate_limited"
                 except openai.NotFoundError:
                     errors["base"] = "model_or_endpoint_not_found"
-                except (openai.BadRequestError, ProviderError):
+                except openai.BadRequestError, ProviderError:
                     errors["base"] = "invalid_provider_response"
                 except openai.OpenAIError:
                     errors["base"] = "unknown_provider_error"
@@ -258,9 +297,27 @@ class ConversationProfileFlow(ConfigSubentryFlow):
         schema: dict[Any, Any] = {
             vol.Required(CONF_NAME, default=current_title): TextSelector()
         }
+        model_id = str(
+            (user_input or {}).get(
+                CONF_MODEL,
+                self.options.get(CONF_MODEL, DEFAULT_PROFILE_OPTIONS[CONF_MODEL]),
+            )
+        )
+        model_options = self._model_options()
+        model_selector = (
+            SelectSelector(
+                SelectSelectorConfig(
+                    options=model_options,
+                    custom_value=True,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            )
+            if model_options
+            else TextSelector()
+        )
         schema.update(
             {
-                vol.Required(CONF_MODEL): TextSelector(),
+                vol.Required(CONF_MODEL): model_selector,
                 vol.Required(CONF_API_MODE): SelectSelector(
                     SelectSelectorConfig(
                         options=list(API_MODES),
@@ -272,9 +329,20 @@ class ConversationProfileFlow(ConfigSubentryFlow):
                 vol.Required(CONF_MAX_TOKENS): NumberSelector(
                     NumberSelectorConfig(min=1, max=128000, step=1)
                 ),
+                vol.Required(CONF_USE_MODEL_CATALOG): bool,
+                vol.Required(CONF_REASONING_EFFORT): SelectSelector(
+                    SelectSelectorConfig(
+                        options=self._reasoning_efforts(model_id),
+                        custom_value=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                        translation_key=CONF_REASONING_EFFORT,
+                    )
+                ),
+                vol.Required(CONF_ENABLE_TEMPERATURE): bool,
                 vol.Required(CONF_TEMPERATURE): NumberSelector(
                     NumberSelectorConfig(min=0, max=2, step=0.05)
                 ),
+                vol.Required(CONF_ENABLE_TOP_P): bool,
                 vol.Required(CONF_TOP_P): NumberSelector(
                     NumberSelectorConfig(min=0, max=1, step=0.05)
                 ),
@@ -310,7 +378,12 @@ class ConversationProfileFlow(ConfigSubentryFlow):
                 vol.Required(CONF_TEST_CONNECTION): bool,
             }
         )
-        suggested = self.options | {CONF_NAME: current_title} | (user_input or {})
+        suggested = (
+            DEFAULT_PROFILE_OPTIONS
+            | self.options
+            | {CONF_NAME: current_title}
+            | (user_input or {})
+        )
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(

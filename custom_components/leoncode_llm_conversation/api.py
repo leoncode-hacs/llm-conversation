@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -14,18 +15,25 @@ from .const import (
     API_MODE_CHAT_COMPLETIONS,
     API_MODE_RESPONSES,
     CONF_API_MODE,
+    CONF_ENABLE_TEMPERATURE,
+    CONF_ENABLE_TOP_P,
     CONF_MAX_TOKENS,
     CONF_MAX_TOOL_ITERATIONS,
     CONF_MODEL,
+    CONF_REASONING_EFFORT,
     CONF_TEMPERATURE,
     CONF_TOP_P,
     DEFAULT_API_MODE,
+    DEFAULT_ENABLE_TEMPERATURE,
+    DEFAULT_ENABLE_TOP_P,
     DEFAULT_MAX_TOKENS,
     DEFAULT_MAX_TOOL_ITERATIONS,
     DEFAULT_MODEL,
+    DEFAULT_REASONING_EFFORT,
     DEFAULT_TEMPERATURE,
     DEFAULT_TOP_P,
 )
+from .model_catalog import ModelCapabilities
 from .tool_calling import (
     chat_messages,
     chat_tools,
@@ -41,6 +49,19 @@ class ProviderError(HomeAssistantError):
 
 class ProviderAuthenticationError(ProviderError):
     """Provider rejected the configured credentials."""
+
+
+_OPTIONAL_PROVIDER_PARAMETERS = {
+    "reasoning": "reasoning",
+    "reasoning.effort": "reasoning",
+    "reasoning_effort": "reasoning_effort",
+    "temperature": "temperature",
+    "top_p": "top_p",
+}
+_UNSUPPORTED_PARAMETER_PATTERN = re.compile(
+    r"unsupported parameter(?:\s*:\s*|\s+[`'\"]?)([a-zA-Z0-9_.-]+)",
+    re.IGNORECASE,
+)
 
 
 def _integer_option(options: dict[str, Any], key: str, default: int) -> int:
@@ -84,13 +105,16 @@ async def async_handle_chat_log(
     chat_log: conversation.ChatLog,
     agent_id: str,
     options: dict[str, Any],
+    model_capabilities: ModelCapabilities | None = None,
 ) -> None:
     """Run the selected API adapter until text or the tool limit is reached."""
     mode = options.get(CONF_API_MODE, DEFAULT_API_MODE)
     if mode == API_MODE_RESPONSES:
-        await _async_responses(client, chat_log, agent_id, options)
+        await _async_responses(client, chat_log, agent_id, options, model_capabilities)
     elif mode == API_MODE_CHAT_COMPLETIONS:
-        await _async_chat_completions(client, chat_log, agent_id, options)
+        await _async_chat_completions(
+            client, chat_log, agent_id, options, model_capabilities
+        )
     else:
         raise ProviderError(f"Unsupported API mode: {mode}")
 
@@ -100,6 +124,7 @@ async def _async_responses(
     chat_log: conversation.ChatLog,
     agent_id: str,
     options: dict[str, Any],
+    model_capabilities: ModelCapabilities | None = None,
 ) -> None:
     max_tool_iterations = _integer_option(
         options, CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS
@@ -110,14 +135,20 @@ async def _async_responses(
             "model": options.get(CONF_MODEL, DEFAULT_MODEL),
             "input": responses_messages(chat_log.content),
             "max_output_tokens": max_tokens,
-            "temperature": options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE),
-            "top_p": options.get(CONF_TOP_P, DEFAULT_TOP_P),
             "stream": True,
         }
+        _add_optional_parameters(
+            kwargs,
+            options,
+            model_capabilities,
+            responses_api=True,
+        )
         if tools := response_tools(chat_log.llm_api):
             kwargs["tools"] = tools
         try:
-            stream = await client.responses.create(**kwargs)
+            stream = await _async_create_with_parameter_fallback(
+                client.responses.create, kwargs, responses_api=True
+            )
             async for _content in chat_log.async_add_delta_content_stream(
                 agent_id, _responses_stream(chat_log, stream)
             ):
@@ -220,9 +251,7 @@ def _pop_response_call(
     return None
 
 
-def _response_tool_input(
-    call: dict[str, str], arguments: str
-) -> llm.ToolInput:
+def _response_tool_input(call: dict[str, str], arguments: str) -> llm.ToolInput:
     """Validate and convert one complete Responses tool call."""
     if not call["id"] or not call["name"]:
         raise ProviderError("Provider returned an incomplete tool call")
@@ -238,6 +267,7 @@ async def _async_chat_completions(
     chat_log: conversation.ChatLog,
     agent_id: str,
     options: dict[str, Any],
+    model_capabilities: ModelCapabilities | None = None,
 ) -> None:
     max_tool_iterations = _integer_option(
         options, CONF_MAX_TOOL_ITERATIONS, DEFAULT_MAX_TOOL_ITERATIONS
@@ -248,14 +278,20 @@ async def _async_chat_completions(
             "model": options.get(CONF_MODEL, DEFAULT_MODEL),
             "messages": chat_messages(chat_log.content),
             "max_tokens": max_tokens,
-            "temperature": options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE),
-            "top_p": options.get(CONF_TOP_P, DEFAULT_TOP_P),
             "stream": True,
         }
+        _add_optional_parameters(
+            kwargs,
+            options,
+            model_capabilities,
+            responses_api=False,
+        )
         if tools := chat_tools(chat_log.llm_api):
             kwargs.update({"tools": tools, "tool_choice": "auto"})
         try:
-            stream = await client.chat.completions.create(**kwargs)
+            stream = await _async_create_with_parameter_fallback(
+                client.chat.completions.create, kwargs, responses_api=False
+            )
             async for _content in chat_log.async_add_delta_content_stream(
                 agent_id, _chat_stream(chat_log, stream)
             ):
@@ -265,6 +301,79 @@ async def _async_chat_completions(
         if not chat_log.unresponded_tool_results:
             return
     raise ProviderError("Maximum number of tool iterations reached")
+
+
+def _add_optional_parameters(
+    kwargs: dict[str, Any],
+    options: dict[str, Any],
+    model_capabilities: ModelCapabilities | None,
+    *,
+    responses_api: bool,
+) -> None:
+    """Add only explicitly enabled parameters not rejected by catalog data."""
+    temperature_supported = (
+        model_capabilities is None
+        or model_capabilities.supports_temperature is not False
+    )
+    if (
+        options.get(CONF_ENABLE_TEMPERATURE, DEFAULT_ENABLE_TEMPERATURE)
+        and temperature_supported
+    ):
+        kwargs["temperature"] = options.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE)
+    if options.get(CONF_ENABLE_TOP_P, DEFAULT_ENABLE_TOP_P) and temperature_supported:
+        kwargs["top_p"] = options.get(CONF_TOP_P, DEFAULT_TOP_P)
+
+    effort = str(options.get(CONF_REASONING_EFFORT, DEFAULT_REASONING_EFFORT)).strip()
+    reasoning_supported = (
+        model_capabilities is None or model_capabilities.supports_reasoning is not False
+    )
+    if effort and effort != DEFAULT_REASONING_EFFORT and reasoning_supported:
+        if responses_api:
+            kwargs["reasoning"] = {"effort": effort}
+        else:
+            kwargs["reasoning_effort"] = effort
+
+
+def _unsupported_optional_parameter(err: openai.BadRequestError) -> str | None:
+    """Extract one explicitly unsupported safe optional parameter."""
+    match = _UNSUPPORTED_PARAMETER_PATTERN.search(str(err))
+    if match is None:
+        return None
+    return _OPTIONAL_PROVIDER_PARAMETERS.get(match.group(1).lower())
+
+
+async def _async_create_with_parameter_fallback(
+    create: Any,
+    kwargs: dict[str, Any],
+    *,
+    responses_api: bool,
+) -> Any:
+    """Retry after a provider explicitly rejects a known optional parameter."""
+    request = dict(kwargs)
+    removed: set[str] = set()
+    while True:
+        try:
+            return await create(**request)
+        except openai.BadRequestError as err:
+            parameter = _unsupported_optional_parameter(err)
+            request_key = (
+                "reasoning"
+                if responses_api
+                and parameter
+                in {
+                    "reasoning",
+                    "reasoning_effort",
+                }
+                else parameter
+            )
+            if (
+                request_key is None
+                or request_key not in request
+                or request_key in removed
+            ):
+                raise
+            removed.add(request_key)
+            request.pop(request_key)
 
 
 async def _chat_stream(

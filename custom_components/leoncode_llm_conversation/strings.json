@@ -47,7 +47,11 @@
             "api_mode": "API mode",
             "prompt": "Instructions",
             "max_tokens": "Maximum output tokens",
+            "use_model_catalog": "Use provider model capabilities",
+            "reasoning_effort": "Reasoning effort",
+            "enable_temperature": "Send temperature",
             "temperature": "Temperature",
+            "enable_top_p": "Send Top P",
             "top_p": "Top P",
             "max_tool_iterations": "Maximum tool iterations",
             "enable_assist_tools": "Enable native Assist tools",
@@ -57,6 +61,11 @@
             "test_connection": "Test connection before saving"
           },
           "data_description": {
+            "model": "Models are loaded from /models when the provider supports discovery. You can always enter a custom model ID.",
+            "use_model_catalog": "Uses catalog capabilities to omit parameters the selected model declares unsupported.",
+            "reasoning_effort": "Automatic sends no explicit value. Available levels depend on the provider and model.",
+            "enable_temperature": "Disabled by default because reasoning and Codex models commonly reject temperature.",
+            "enable_top_p": "Disabled by default because some reasoning models reject Top P.",
             "allowed_services": "Each rule permits exactly one domain/service pair. Targetless use and confirmation can be controlled per rule.",
             "test_connection": "Performs one minimal, tool-free model request. This can incur provider charges."
           }
@@ -82,6 +91,19 @@
       "options": {
         "responses": "Responses API",
         "chat_completions": "Chat Completions"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "auto": "Automatic / do not send",
+        "none": "None",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high",
+        "max": "Maximum",
+        "ultra": "Ultra"
       }
     },
     "allowed_services": {

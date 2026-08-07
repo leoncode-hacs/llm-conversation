@@ -47,7 +47,11 @@
             "api_mode": "API-Modus",
             "prompt": "Anweisungen",
             "max_tokens": "Maximale Ausgabetokens",
+            "use_model_catalog": "Modellfähigkeiten des Anbieters verwenden",
+            "reasoning_effort": "Reasoning-Aufwand",
+            "enable_temperature": "Temperatur senden",
             "temperature": "Temperatur",
+            "enable_top_p": "Top P senden",
             "top_p": "Top P",
             "max_tool_iterations": "Maximale Werkzeugschleifen",
             "enable_assist_tools": "Native Assist-Werkzeuge aktivieren",
@@ -57,6 +61,11 @@
             "test_connection": "Verbindung vor dem Speichern testen"
           },
           "data_description": {
+            "model": "Modelle werden aus /models geladen, sofern der Anbieter die Erkennung unterstützt. Eine eigene Modell-ID kann immer eingegeben werden.",
+            "use_model_catalog": "Verwendet Katalogfähigkeiten, um Parameter wegzulassen, die das ausgewählte Modell ausdrücklich nicht unterstützt.",
+            "reasoning_effort": "Automatisch sendet keinen ausdrücklichen Wert. Die verfügbaren Stufen hängen von Anbieter und Modell ab.",
+            "enable_temperature": "Standardmäßig deaktiviert, da Reasoning- und Codex-Modelle Temperatur häufig ablehnen.",
+            "enable_top_p": "Standardmäßig deaktiviert, da manche Reasoning-Modelle Top P ablehnen.",
             "allowed_services": "Jede Regel erlaubt genau ein Domain-/Service-Paar. Ziellose Nutzung und Bestätigung lassen sich pro Regel steuern.",
             "test_connection": "Sendet eine minimale Modellanfrage ohne Werkzeuge. Dabei können Anbieterkosten entstehen."
           }
@@ -82,6 +91,19 @@
       "options": {
         "responses": "Responses API",
         "chat_completions": "Chat Completions"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "auto": "Automatisch / nicht senden",
+        "none": "Keiner",
+        "minimal": "Minimal",
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch",
+        "xhigh": "Extra hoch",
+        "max": "Maximum",
+        "ultra": "Ultra"
       }
     },
     "allowed_services": {

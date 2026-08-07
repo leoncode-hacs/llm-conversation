@@ -4,19 +4,31 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
+import openai
 import pytest
 
 from custom_components.leoncode_llm_conversation.api import (
     ProviderError,
+    _add_optional_parameters,
     _async_chat_completions,
+    _async_create_with_parameter_fallback,
     _async_responses,
     _chat_stream,
     _integer_option,
     _responses_stream,
 )
 from custom_components.leoncode_llm_conversation.const import (
+    CONF_ENABLE_TEMPERATURE,
+    CONF_ENABLE_TOP_P,
     CONF_MAX_TOKENS,
     CONF_MAX_TOOL_ITERATIONS,
+    CONF_REASONING_EFFORT,
+    CONF_TEMPERATURE,
+    CONF_TOP_P,
+)
+from custom_components.leoncode_llm_conversation.model_catalog import (
+    ModelCapabilities,
 )
 
 
@@ -61,6 +73,85 @@ def test_integer_option_normalizes_number_selector_floats() -> None:
 
     assert _integer_option(options, CONF_MAX_TOOL_ITERATIONS, 10) == 10
     assert _integer_option(options, CONF_MAX_TOKENS, 1000) == 1000
+
+
+def test_existing_profiles_do_not_send_sampling_parameters() -> None:
+    """Profiles created before v0.2 omit newly optional sampling parameters."""
+    kwargs: dict[str, Any] = {}
+
+    _add_optional_parameters(kwargs, {}, None, responses_api=True)
+
+    assert kwargs == {}
+
+
+def test_responses_optional_parameters_and_reasoning() -> None:
+    """Explicit compatible options use Responses API parameter shapes."""
+    kwargs: dict[str, Any] = {}
+    options = {
+        CONF_ENABLE_TEMPERATURE: True,
+        CONF_TEMPERATURE: 0.4,
+        CONF_ENABLE_TOP_P: True,
+        CONF_TOP_P: 0.8,
+        CONF_REASONING_EFFORT: "high",
+    }
+
+    _add_optional_parameters(kwargs, options, None, responses_api=True)
+
+    assert kwargs == {
+        "temperature": 0.4,
+        "top_p": 0.8,
+        "reasoning": {"effort": "high"},
+    }
+
+
+def test_catalog_disables_sampling_for_codex_model() -> None:
+    """OmniRoute temperature=false suppresses both sampling parameters."""
+    kwargs: dict[str, Any] = {}
+    options = {
+        CONF_ENABLE_TEMPERATURE: True,
+        CONF_TEMPERATURE: 0.4,
+        CONF_ENABLE_TOP_P: True,
+        CONF_TOP_P: 0.8,
+        CONF_REASONING_EFFORT: "max",
+    }
+    model = ModelCapabilities(
+        model_id="codex/gpt-5.6-luna",
+        display_name="GPT-5.6 Luna",
+        supports_temperature=False,
+        supports_reasoning=True,
+        reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+    )
+
+    _add_optional_parameters(kwargs, options, model, responses_api=False)
+
+    assert kwargs == {"reasoning_effort": "max"}
+
+
+async def test_unsupported_temperature_is_removed_and_retried() -> None:
+    """OmniRoute's explicit temperature rejection triggers one safe retry."""
+    request = httpx.Request("POST", "https://example.test/v1/responses")
+    response = httpx.Response(400, request=request)
+    create = AsyncMock(
+        side_effect=[
+            openai.BadRequestError(
+                "Error code: 400 - {'detail': 'Unsupported parameter: temperature'}",
+                response=response,
+                body={"detail": "Unsupported parameter: temperature"},
+            ),
+            "stream",
+        ]
+    )
+
+    result = await _async_create_with_parameter_fallback(
+        create,
+        {"model": "codex/gpt-5.6-luna", "temperature": 1.0, "stream": True},
+        responses_api=True,
+    )
+
+    assert result == "stream"
+    assert create.await_count == 2
+    assert create.await_args_list[0].kwargs["temperature"] == 1.0
+    assert "temperature" not in create.await_args_list[1].kwargs
 
 
 async def test_responses_adapter_accepts_number_selector_floats() -> None:

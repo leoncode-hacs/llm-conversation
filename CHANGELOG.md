@@ -3,6 +3,28 @@
 All notable changes to LeonCode LLM Conversation are documented here. Releases
 follow semantic versioning.
 
+## 0.2.0 - 2026-08-07
+
+### Added
+
+- Best-effort model discovery through the OpenAI-compatible `/models` endpoint.
+- OmniRoute capability support for model names, reasoning availability,
+  reasoning-effort levels, and sampling compatibility.
+- Configurable reasoning effort for Responses API and Chat Completions.
+- Model dropdown with free-text fallback for hidden or undiscoverable models.
+
+### Changed
+
+- Temperature and Top P are now individually opt-in and disabled by default.
+- Existing profiles no longer send their legacy default sampling values unless
+  explicitly enabled after the update.
+
+### Fixed
+
+- Suppress sampling parameters when catalog metadata marks them unsupported.
+- Retry once after a provider explicitly rejects a known optional parameter,
+  removing only the rejected optional parameter from the retried request.
+
 ## 0.1.1 - 2026-08-07
 
 ### Fixed

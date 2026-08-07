@@ -17,11 +17,14 @@ from .const import (
     CONF_ALLOWED_SERVICES,
     CONF_ENABLE_ASSIST_TOOLS,
     CONF_ENABLE_SERVICE_TOOLS,
+    CONF_MODEL,
     CONF_REQUIRE_SERVICE_CONFIRMATION,
+    CONF_USE_MODEL_CATALOG,
     DATA_CONFIRMATION_STORE,
     DEFAULT_ENABLE_ASSIST_TOOLS,
     DEFAULT_PROMPT,
     DEFAULT_REQUIRE_SERVICE_CONFIRMATION,
+    DEFAULT_USE_MODEL_CATALOG,
     DOMAIN,
     SUBENTRY_TYPE_CONVERSATION,
 )
@@ -120,6 +123,14 @@ class LeonCodeConversationEntity(
                 chat_log=chat_log,
                 agent_id=self.entity_id,
                 options=options,
+                model_capabilities=(
+                    self.entry.runtime_data.model_catalog.get(
+                        str(options.get(CONF_MODEL, ""))
+                    )
+                    if options.get(CONF_USE_MODEL_CATALOG, DEFAULT_USE_MODEL_CATALOG)
+                    and self.entry.runtime_data.model_catalog is not None
+                    else None
+                ),
             )
         except ProviderAuthenticationError:
             self.entry.async_start_reauth(self.hass)
