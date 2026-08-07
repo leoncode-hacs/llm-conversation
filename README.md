@@ -108,6 +108,22 @@ that creates the pending action; only a later user message can confirm it.
 Native Assist tools are not wrapped in this extra confirmation layer and retain
 Home Assistant's normal exposure and intent behavior.
 
+## People and personal areas
+
+Each conversation profile can contain an explicit list of people. A person maps
+one Home Assistant user account to a name exposed to the model and, optionally,
+one personal Home Assistant area. Only accounts configured in this list are ever
+identified to the model. Unconfigured accounts such as wall tablets and displays
+remain anonymous even if their Home Assistant user has a recognizable account
+name.
+
+For example, map the Home Assistant user for Jan to the model name `Jan` and the
+area `Jan's Zimmer`. The prompt then receives the sanitized variables
+`user_name` and `user_area`, and the model is instructed to interpret phrases
+such as "mein Zimmer" as the exact configured area when calling native Assist
+tools. The area still has to exist and the target entities still have to be
+exposed to Assist.
+
 The integration does not expose shell commands, files, templates, SQL, arbitrary
 HTTP requests, free-form provider headers, or free-form provider JSON. API keys
 are stored as password fields and are never deliberately included in logs or
@@ -128,9 +144,9 @@ integration version in `manifest.json`, and the project version in
 `pyproject.toml` must always match:
 
 ```text
-GitHub release: v0.2.1
-manifest.json:  0.2.1
-pyproject.toml: 0.2.1
+GitHub release: v0.3.0
+manifest.json:  0.3.0
+pyproject.toml: 0.3.0
 ```
 
 HACS uses published GitHub releases for updates. To install an older available

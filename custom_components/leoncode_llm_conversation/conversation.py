@@ -18,6 +18,7 @@ from .const import (
     CONF_ENABLE_ASSIST_TOOLS,
     CONF_ENABLE_SERVICE_TOOLS,
     CONF_MODEL,
+    CONF_PERSONS,
     CONF_REQUIRE_SERVICE_CONFIRMATION,
     CONF_USE_MODEL_CATALOG,
     DATA_CONFIRMATION_STORE,
@@ -29,6 +30,7 @@ from .const import (
     SUBENTRY_TYPE_CONVERSATION,
 )
 from .entity import LeonCodeBaseEntity
+from .identity import async_resolve_conversation_identity, prepare_identity_prompt
 from .service_tools import (
     CombinedAPI,
     classify_confirmation,
@@ -107,11 +109,19 @@ class LeonCodeConversationEntity(
             service_rules=rules,
             confirmation_decision=classify_confirmation(user_input.text),
         )
+        identity = await async_resolve_conversation_identity(
+            self.hass,
+            user_input.context,
+            {CONF_PERSONS: options.get(CONF_PERSONS, [])},
+        )
+        prompt = prepare_identity_prompt(
+            options.get(CONF_PROMPT) or DEFAULT_PROMPT, identity
+        )
         try:
             await chat_log.async_provide_llm_data(
                 user_input.as_llm_context(DOMAIN),
                 tool_api,
-                options.get(CONF_PROMPT, DEFAULT_PROMPT),
+                prompt,
                 user_input.extra_system_prompt,
             )
         except conversation.ConverseError as err:

@@ -55,6 +55,7 @@
             "top_p": "Top P",
             "max_tool_iterations": "Maximale Werkzeugschleifen",
             "enable_assist_tools": "Native Assist-Werkzeuge aktivieren",
+            "persons": "Personen",
             "enable_service_tools": "Positiv gelistete Service-Werkzeuge aktivieren",
             "allowed_services": "Erlaubte Services",
             "require_service_confirmation": "Standardmäßig Bestätigung verlangen",
@@ -66,6 +67,7 @@
             "reasoning_effort": "Automatisch sendet keinen ausdrücklichen Wert. Die verfügbaren Stufen hängen von Anbieter und Modell ab.",
             "enable_temperature": "Standardmäßig deaktiviert, da Reasoning- und Codex-Modelle Temperatur häufig ablehnen.",
             "enable_top_p": "Standardmäßig deaktiviert, da manche Reasoning-Modelle Top P ablehnen.",
+            "persons": "Nur hier angelegte Personen werden dem Modell namentlich bekannt gemacht. Ordne einen Home-Assistant-Benutzer, den Namen für das Modell und optional einen persönlichen Bereich für Formulierungen wie „mein Zimmer“ zu. Alle anderen Konten bleiben anonym.",
             "allowed_services": "Jede Regel erlaubt genau ein Domain-/Service-Paar. Ziellose Nutzung und Bestätigung lassen sich pro Regel steuern.",
             "test_connection": "Sendet eine minimale Modellanfrage ohne Werkzeuge. Dabei können Anbieterkosten entstehen."
           }
@@ -78,7 +80,8 @@
         "model_or_endpoint_not_found": "Das ausgewählte Modell oder der Endpunkt wurde nicht gefunden.",
         "invalid_provider_response": "Der Anbieter hat die Anfrage abgelehnt oder eine ungültige Antwort geliefert.",
         "unknown_provider_error": "Der Anbieter hat einen unbekannten Fehler zurückgegeben.",
-        "invalid_service": "Mindestens eine Service-Regel ist ungültig, doppelt oder derzeit nicht in Home Assistant registriert."
+        "invalid_service": "Mindestens eine Service-Regel ist ungültig, doppelt oder derzeit nicht in Home Assistant registriert.",
+        "invalid_person": "Mindestens eine Person ist ungültig, verwendet einen Home-Assistant-Benutzer doppelt oder verweist auf einen nicht verfügbaren Benutzer beziehungsweise Bereich."
       },
       "abort": {
         "entry_not_loaded": "Der Endpunkt muss geladen sein, bevor Profile geändert werden können.",
@@ -119,6 +122,19 @@
         },
         "require_confirmation": {
           "name": "Bestätigung verlangen"
+        }
+      }
+    },
+    "persons": {
+      "fields": {
+        "user_id": {
+          "name": "Home-Assistant-Benutzer"
+        },
+        "person_name": {
+          "name": "Name für das Modell"
+        },
+        "area_id": {
+          "name": "Persönlicher Bereich (optional)"
         }
       }
     }

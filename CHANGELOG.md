@@ -3,6 +3,21 @@
 All notable changes to LeonCode LLM Conversation are documented here. Releases
 follow semantic versioning.
 
+## 0.3.0 - 2026-08-07
+
+### Added
+
+- Explicit per-profile people configuration mapping a Home Assistant user to a
+  model-facing name and an optional personal Home Assistant area.
+- Sanitized `user_name` and `user_area` prompt variables for configured people.
+- Personal-area guidance so phrases such as "mein Zimmer" use the exact mapped
+  area with native Assist tools.
+
+### Security
+
+- Only explicitly configured people are identified to the model. All other
+  accounts, including tablet and display accounts, remain anonymous.
+
 ## 0.2.1 - 2026-08-07
 
 ### Fixed

@@ -17,8 +17,10 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.const import CONF_API_KEY, CONF_NAME, CONF_PROMPT
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.selector import (
+    AreaSelector,
     NumberSelector,
     NumberSelectorConfig,
     ObjectSelector,
@@ -38,6 +40,7 @@ from .const import (
     CONF_ALLOW_TARGETLESS,
     CONF_ALLOWED_SERVICES,
     CONF_API_MODE,
+    CONF_AREA_ID,
     CONF_BASE_URL,
     CONF_ENABLE_ASSIST_TOOLS,
     CONF_ENABLE_SERVICE_TOOLS,
@@ -46,6 +49,8 @@ from .const import (
     CONF_MAX_TOKENS,
     CONF_MAX_TOOL_ITERATIONS,
     CONF_MODEL,
+    CONF_PERSON_NAME,
+    CONF_PERSONS,
     CONF_REASONING_EFFORT,
     CONF_REQUIRE_CONFIRMATION,
     CONF_REQUIRE_SERVICE_CONFIRMATION,
@@ -55,6 +60,7 @@ from .const import (
     CONF_TEST_CONNECTION,
     CONF_TOP_P,
     CONF_USE_MODEL_CATALOG,
+    CONF_USER_ID,
     DEFAULT_BASE_URL,
     DEFAULT_ENDPOINT_NAME,
     DEFAULT_PROFILE_NAME,
@@ -82,6 +88,41 @@ def _normalize_integer_profile_options(data: dict[str, Any]) -> None:
     """Persist integer-only NumberSelector options canonically."""
     data[CONF_MAX_TOKENS] = int(data[CONF_MAX_TOKENS])
     data[CONF_MAX_TOOL_ITERATIONS] = int(data[CONF_MAX_TOOL_ITERATIONS])
+
+
+async def _async_normalize_persons(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> None:
+    """Validate and normalize explicitly configured people."""
+    users = {user.id for user in await hass.auth.async_get_users()}
+    areas = ar.async_get(hass)
+    persons: list[dict[str, str]] = []
+    seen_users: set[str] = set()
+    for raw_person in data.get(CONF_PERSONS, []):
+        if not isinstance(raw_person, dict):
+            raise vol.Invalid("Invalid person")
+        raw_user_id = raw_person.get(CONF_USER_ID)
+        raw_person_name = raw_person.get(CONF_PERSON_NAME)
+        raw_area_id = raw_person.get(CONF_AREA_ID)
+        user_id = "" if raw_user_id is None else str(raw_user_id).strip()
+        person_name = (
+            "" if raw_person_name is None else str(raw_person_name).strip()
+        )
+        area_id = "" if raw_area_id is None else str(raw_area_id).strip()
+        if (
+            not user_id
+            or not person_name
+            or user_id not in users
+            or (area_id and areas.async_get_area(area_id) is None)
+            or user_id in seen_users
+        ):
+            raise vol.Invalid("Invalid person")
+        seen_users.add(user_id)
+        person = {CONF_USER_ID: user_id, CONF_PERSON_NAME: person_name}
+        if area_id:
+            person[CONF_AREA_ID] = area_id
+        persons.append(person)
+    data[CONF_PERSONS] = persons
 
 
 def _endpoint_schema(suggested: Mapping[str, Any] | None = None) -> vol.Schema:
@@ -245,6 +286,10 @@ class ConversationProfileFlow(ConfigSubentryFlow):
             data[CONF_NAME] = title
             _normalize_integer_profile_options(data)
             try:
+                await _async_normalize_persons(self.hass, data)
+            except vol.Invalid:
+                errors[CONF_PERSONS] = "invalid_person"
+            try:
                 rules = validate_service_rules(
                     self.hass,
                     data.get(CONF_ALLOWED_SERVICES, []),
@@ -304,6 +349,14 @@ class ConversationProfileFlow(ConfigSubentryFlow):
             )
         )
         model_options = self._model_options()
+        users = [
+            {"value": user.id, "label": user.name or user.id}
+            for user in sorted(
+                await self.hass.auth.async_get_users(),
+                key=lambda item: (item.name or item.id).casefold(),
+            )
+            if user.is_active and not user.system_generated
+        ]
         model_selector = (
             SelectSelector(
                 SelectSelectorConfig(
@@ -350,6 +403,31 @@ class ConversationProfileFlow(ConfigSubentryFlow):
                     NumberSelectorConfig(min=1, max=50, step=1)
                 ),
                 vol.Required(CONF_ENABLE_ASSIST_TOOLS): bool,
+                vol.Optional(CONF_PERSONS): ObjectSelector(
+                    ObjectSelectorConfig(
+                        multiple=True,
+                        label_field=CONF_PERSON_NAME,
+                        translation_key=CONF_PERSONS,
+                        fields={
+                            CONF_USER_ID: {
+                                "required": True,
+                                "selector": SelectSelector(
+                                    SelectSelectorConfig(
+                                        options=users,
+                                        mode=SelectSelectorMode.DROPDOWN,
+                                    )
+                                ),
+                            },
+                            CONF_PERSON_NAME: {
+                                "required": True,
+                                "selector": TextSelector(),
+                            },
+                            CONF_AREA_ID: {
+                                "selector": AreaSelector(),
+                            },
+                        },
+                    )
+                ),
                 vol.Required(CONF_ENABLE_SERVICE_TOOLS): bool,
                 vol.Optional(CONF_ALLOWED_SERVICES): ObjectSelector(
                     ObjectSelectorConfig(
